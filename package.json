@@ -1,0 +1,10 @@
+{
+  "name": "lernwelt",
+  "private": true,
+  "type": "module",
+  "description": "Lern-Web-App: Spielmotor + Inhaltspakete. Läuft über GitHub Pages.",
+  "scripts": {
+    "test": "node tests/run-all.mjs",
+    "test:schnell": "node tests/run-all.mjs --ohne-browser"
+  }
+}
