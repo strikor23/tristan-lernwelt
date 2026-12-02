@@ -1,0 +1,7 @@
+{"v":1,"created":1764662400000,"profile":{"name":"Tristan","heroName":"Sturmfaust","setting":"klingen","title":"Bossbezwinger","interview":{"lieblingsfach":"Mathe","nervt":"Wenn Aufgaben kaputt sind","ziel":"Eine 1 in Mathe","am":"2026-12-02"},"storyOff":false},"xp":1234,"hits":88,"maxCombo":14,"playMs":3600000,"bestBlitz":7,
+"days":{"2026-12-01":{"ms":1800000,"n":40,"r":34,"quest":["review","new"],"plan":{"rounds":[{"id":"review","name":"Wiederholen","desc":"x","skills":["mathe-groessen/conv:len"],"n":7}],"minutes":30}}},
+"packs":{"mathe-groessen":{"lv":{"0-0":{"done":1,"stars":3,"best":95000},"0-1":{"done":1,"stars":2,"best":180000},"1-0":{"done":1,"stars":1,"best":240000}},"boss":{"best":2,"wins":1,"tries":2},"introSeen":1}},
+"skills":{"mathe-groessen/conv:len":{"r":20,"w":3,"tier":2,"recent":[1,1,1,0,1,1,1,1],"days":{"2026-12-01":[9,1]},"card":{"s":3.1,"d":5.2,"due":1764835200000,"last":1764576000000,"reps":2,"lapses":0},"lastDay":"2026-12-01","mastered":false},
+ "mathe-groessen/calc:time":{"r":2,"w":4,"tier":1,"recent":[0,0,1,0,1,0],"days":{"2026-12-01":[2,4]},"card":null,"lastDay":null,"mastered":false}},
+"err":[{"d":1764576000000,"uid":"uabc","sk":"mathe-groessen/calc:time","q":"Berechne 2 h 40 min + 1 h 35 min","a":"3 h 75 min","c":"4 h 15 min","cat":"Methode","seed":123,"gen":["calc","time",2,null]}],
+"reported":[],"ach":{"prolog":1764576000000,"first":1764576000000,"boss":1764576000000},"gear":{"Münz-Amulett":1764576000000},"titles":{}}

@@ -1,0 +1,211 @@
+// Klick-Test im Browser: Die App wird wie von Tristan bedient (Laptop-Größe, Antippen und Tastatur).
+// Jeder Aufgabentyp wird über die echte Oberfläche gelöst, Fehler-Ablauf, Endboss, Eltern-Ecke,
+// Bericht, Sicherung und ein alter Spielstand werden durchgespielt.
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { suite } from './lib/harness.mjs';
+import { serve } from './lib/server.mjs';
+import { fieldText } from '../js/core/check.js';
+
+const require = createRequire(import.meta.url);
+let pw; try { pw = require('playwright'); } catch { pw = require(require.resolve('playwright', { paths: [process.env.NODE_PATH || '', '/opt/node22/lib/node_modules'].filter(Boolean) })); }
+const root = fileURLToPath(new URL('..', import.meta.url));
+const T = suite('Klick-Test im Browser');
+const fixture = readFileSync(new URL('./fixtures/spielstand-v1.json', import.meta.url), 'utf8');
+const typed = (p, k) => { const n = fieldText(p).match(/^[−\d   ,]+/)[0].trim(); return k % 3 === 1 ? n.replace(/[   ]/g, '') : k % 3 === 2 && p.suf && /^[a-z€]+$/i.test(p.suf) ? n + ' ' + p.suf : n; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+const srv = await serve(root);
+const browser = await pw.chromium.launch();
+const errors = [];
+async function newPage(init) {
+  const ctx = await browser.newContext({ viewport: { width: 1366, height: 768 }, acceptDownloads: true });
+  if (init) await ctx.addInitScript(init);
+  const page = await ctx.newPage();
+  page.on('console', m => { if (m.type() === 'error' && !/fonts\.(googleapis|gstatic)|ERR_|Failed to load resource/.test(m.text())) errors.push(m.text()); });
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
+  return page;
+}
+const G = page => page.evaluate(() => { const g = window.__LW.G; return g && { mode: g.mode, done: g.done, stage: g.st && g.st.stage, ctrl: g.ctrl, stagePending: g.stagePending, cur: g.cur ? JSON.parse(JSON.stringify(g.cur)) : null, queue: g.queue ? g.queue.length : 0 }; });
+
+let counter = 0;
+async function solve(page, t, how) {
+  const kb = how === 'kb';
+  if (t.kind === 'fill') {
+    const fs = t.parts.filter(p => p && typeof p === 'object');
+    for (let k = 0; k < fs.length; k++) await page.fill(`.inp[data-i="${k}"]`, typed(fs[k], counter + k));
+  } else if (t.kind === 'choice') {
+    if (kb && t.opts.length <= 9) await page.keyboard.press(String(t.ans + 1)); else await page.click(`.opt[data-i="${t.ans}"]`);
+    return;
+  } else if (t.kind === 'order') { for (const i of t.ord) await page.click(`#chips .ck[data-i="${i}"]`); }
+  else if (t.kind === 'match') { for (let i = 0; i < t.left.length; i++) { if (i % 2) { await page.click(`.mc[data-j="${t.pairs[i]}"]`); await page.click(`.mi[data-i="${i}"]`); } else { await page.click(`.mi[data-i="${i}"]`); await page.click(`.mc[data-j="${t.pairs[i]}"]`); } } }
+  else if (t.kind === 'cloze') { for (let g = 0; g < t.gaps.length; g++) { const bi = t.bank.indexOf(t.gaps[g]); if (g % 2) { await page.click(`.gap[data-i="${g}"]`); await page.click(`#bank .ck[data-i="${bi}"]`); } else { await page.click(`#bank .ck[data-i="${bi}"]`); await page.click(`.gap[data-i="${g}"]`); } } }
+  else if (t.kind === 'line') {
+    if (kb) { await page.focus('#line'); await page.keyboard.press('Home'); for (let i = 0; i < Math.floor(t.ans / t.major); i++) await page.keyboard.press('Shift+ArrowRight'); for (let i = 0; i < t.ans % t.major; i++) await page.keyboard.press('ArrowRight'); }
+    else { const b = await page.locator('#line svg').boundingBox(); await page.mouse.click(b.x + (30 + t.ans * 800 / t.ticks) / 860 * b.width, b.y + b.height * 0.5); }
+  } else if (t.kind === 'mark') { for (const a of t.ans) await page.click(`.mk[data-i="${a}"]`); }
+  else if (t.kind === 'steps') {
+    let off = 0;
+    for (let s = 0; s < t.stages.length; s++) {
+      const fs = t.stages[s].parts.filter(p => p && typeof p === 'object');
+      for (let k = 0; k < fs.length; k++) await page.fill(`.inp[data-i="${off + k}"]`, typed(fs[k], counter + k));
+      off += fs.length;
+      if (s < t.stages.length - 1) { await page.keyboard.press('Enter'); await page.waitForSelector(`.stg.act[data-stage="${s + 1}"]`, { timeout: 3000 }); }
+    }
+  }
+  if (kb) await page.keyboard.press('Enter'); else await page.click('#chk');
+}
+async function wrongFirst(page, t) {
+  // falsche Antwort: Tipp, dann nochmal falsch: Lösungsweg, dann ähnliche Aufgabe später
+  if (t.kind === 'fill') { const n = t.parts.filter(p => p && typeof p === 'object').length; for (let k = 0; k < n; k++) await page.fill(`.inp[data-i="${k}"]`, '987654'); await page.keyboard.press('Enter'); }
+  else if (t.kind === 'choice') { await page.click(`.opt[data-i="${(t.ans + 1) % t.opts.length}"]`); }
+  else return false;
+  return true;
+}
+
+async function playUntilEnd(page, opts = {}) {
+  let n = 0, wrongDone = 0, reported = 0, seen = new Set();
+  for (let guard = 0; guard < 600; guard++) {
+    const g = await G(page);
+    if (!g || g.mode === 'end' || !g.cur) break;
+    const t = g.cur; seen.add(t.g + ':' + t.kind);
+    const where = `${t.skill} Stufe ${t.tier} Seed ${t.seed}`;
+    counter++;
+    if (opts.report && reported === 0 && counter % 7 === 3 && g.mode !== 'boss') {
+      await page.click('[data-act="report"]'); await page.click('[data-act="report2"]'); reported++; await sleep(30); continue;
+    }
+    if (opts.wrong && counter % 9 === 4 && await wrongFirst(page, t)) {
+      wrongDone++;
+      const tip = await page.waitForSelector('.fb.tip, .fb.sol', { timeout: 3000 }).catch(() => null);
+      T.ok(tip, `${where}: nach Fehler kein Tipp`);
+      if (await page.$('.fb.tip') && !(await page.$('.fb.sol'))) {
+        if (t.kind === 'fill') { await page.keyboard.press('Enter'); }
+        else { const other = [...t.opts.keys()].find(i => i !== t.ans && i !== (t.ans + 1) % t.opts.length); if (other != null) await page.click(`.opt[data-i="${other}"]`); }
+        const sol = await page.waitForSelector('.fb.sol', { timeout: 3000 }).catch(() => null);
+        T.ok(sol, `${where}: nach zweitem Fehler kein Lösungsweg`);
+      }
+      const q2 = await G(page); T.ok(q2.queue >= g.queue + 1 || g.mode === 'boss', `${where}: ähnliche Aufgabe wurde nicht eingeplant`);
+      await page.keyboard.press('Enter'); n++; continue;
+    }
+    await solve(page, t, counter % 2 ? 'kb' : 'click');
+    if (g.mode === 'boss') {
+      if (t.kind === 'choice') await page.click('#chk');
+      const c = await page.waitForSelector('.ctrl', { timeout: 3000 }).catch(() => null); T.ok(c, `${where}: Kontroll-Blick fehlt im Endboss`);
+      await page.keyboard.press('Enter');
+    }
+    const ok = await page.waitForSelector('.fb.ok, .fb.tip, .fb.sol', { timeout: 4000 }).catch(() => null);
+    const good = ok && await page.$('.fb.ok') && !(await page.$('.fb.tip, .fb.sol'));
+    T.ok(good, `${where} (${t.kind}): richtige Antwort über die Oberfläche nicht als richtig erkannt`);
+    if (!good) { const s = await page.$('[data-act="next"]'); if (!s) { const fbt = await page.textContent('#fb'); console.log('   Zustand:', where, fbt.slice(0, 200)); } }
+    await page.keyboard.press('Enter'); n++;
+    if (process.env.VERBOSE && n % 20 === 0) console.log(`   … ${n} Aufgaben`);
+    if (opts.max && n >= opts.max) break;
+  }
+  return { n, wrongDone, reported, seen };
+}
+
+try {
+  // A) Türsperre
+  let page = await newPage();
+  await page.goto(srv.url);
+  await page.waitForSelector('#pw');
+  await page.fill('#pw', 'falsch'); await page.keyboard.press('Enter');
+  T.ok(await page.waitForSelector('.err', { timeout: 3000 }).catch(() => null), 'falsches Passwort wird abgewiesen');
+  await page.evaluate(() => { localStorage.setItem('lernwelt_tuer', String(Date.now() + 86400000)); localStorage.setItem('lernwelt_test', '1'); });
+  await page.reload();
+  // B) Erster Start: Welt, Name, Interview
+  await page.waitForSelector('.card');
+  await page.click('.card[data-id="klingen"]'); await page.click('[data-act="onb2"]');
+  await page.fill('#hn', 'Sturmfaust'); await page.keyboard.press('Enter');
+  await page.click('[data-act="fav"][data-v="Mathe"]'); await page.fill('#q2', 'kaputte Aufgaben'); await page.fill('#q3', 'eine 1');
+  await page.click('[data-act="onbdone"]');
+  await page.waitForSelector('.hero h1');
+  T.eq(await page.textContent('.hero h1'), 'Sturmfaust', 'Heldenname auf der Startseite');
+  await page.click('[data-act="prologok"]');
+  T.ok(await page.$('.quest .qr'), 'Tagesquest wird angezeigt');
+
+  // C) Prüflauf: jede Aufgabenvorlage auf Stufe 1 und 3 über die Oberfläche lösen
+  const specs = await page.evaluate(() => { const out = new Map(); for (const p of window.__LW.PACKS) { for (const s of p.sections) for (const l of s.lv) for (const e of l.mix) for (const t of [1, 3]) out.set(e[0] + e[1] + t, [p.id, e[0], e[1], t, e[4] || null]); for (const b of p.boss.tasks) out.set(b.join(), [p.id, b[0], b[1], b[2], b[3] || null]); } return [...out.values()]; });
+  await page.evaluate(s => window.__LW.testPlay(s), specs);
+  const run = await playUntilEnd(page, { wrong: true, report: true });
+  T.ok(await page.waitForSelector('text=Runde beendet', { timeout: 3000 }).catch(() => null), 'Prüflauf endet mit Ergebnis-Bildschirm');
+  const kinds = new Set([...run.seen].map(x => x.split(':')[1]));
+  for (const k of ['fill', 'choice', 'order', 'match', 'cloze', 'line', 'mark', 'steps']) T.ok(kinds.has(k), `Aufgabentyp ${k} wurde im Browser gespielt`);
+  T.ok(run.wrongDone >= 5, 'Fehler-Ablauf mehrfach durchgespielt');
+  console.log(`  Prüflauf: ${specs.length} Vorlagen, ${run.n} Aufgaben gelöst, ${run.wrongDone} Fehler-Abläufe, ${run.reported} gemeldet`);
+  const st1 = await page.evaluate(() => window.__LW.S);
+  T.ok(st1.reported.length === 1, 'gemeldete Aufgabe ist gespeichert');
+  T.ok(st1.err.length >= 5 && st1.err.every(e => e.cat === 'Methode' || e.cat === 'Flüchtigkeit'), 'Fehler sind als Methode/Flüchtigkeit eingeordnet');
+
+  // D) Ein echtes Level über Karte und Kapitel
+  await page.click('[data-act="home"]');
+  await page.click('[data-act="map"]'); await page.click('[data-act="isle"][data-s="mathe"]'); await page.click('[data-act="pack"]');
+  await page.click('[data-act="packintro"] >> nth=-1');
+  await page.click('[data-act="lvl"][data-s="1"][data-l="0"]');
+  await page.keyboard.press('Enter');
+  await playUntilEnd(page, {});
+  T.ok(await page.waitForSelector('text=Level geschafft', { timeout: 3000 }).catch(() => null), 'Level endet mit „Level geschafft“');
+  const lv = await page.evaluate(() => window.__LW.S.packs['mathe-groessen'].lv['1-0']);
+  T.ok(lv && lv.done && lv.stars === 3, 'Level ist mit 3 Sternen gespeichert');
+
+  // E) Neu laden: Spielstand bleibt
+  const xp = await page.evaluate(() => window.__LW.S.xp);
+  await page.reload(); await page.waitForSelector('.hero h1');
+  T.eq(await page.evaluate(() => window.__LW.S.xp), xp, 'XP nach Neuladen erhalten');
+
+  // F) Endboss mit Kontroll-Blick
+  await page.evaluate(() => { const ps = window.__LW.S.packs['mathe-groessen']; ps.lv['0-0'] = { done: 1, stars: 3 }; ps.lv['0-1'] = { done: 1, stars: 2 }; window.__LW.save(); });
+  await page.click('[data-act="map"]'); await page.click('[data-act="isle"][data-s="mathe"]'); await page.click('[data-act="pack"]');
+  await page.click('.bossp [data-act="boss"]'); await page.keyboard.press('Enter');
+  await playUntilEnd(page, {});
+  T.ok(await page.waitForSelector('text=Noten-Prognose', { timeout: 3000 }).catch(() => null), 'Endboss zeigt Noten-Prognose');
+  const boss = await page.evaluate(() => window.__LW.S.packs['mathe-groessen'].boss);
+  T.ok(boss.tries === 1 && boss.best === 1, `Endboss fehlerfrei = Note 1 (bekommen ${boss.best})`);
+
+  // G) Eltern-Ecke: Bericht für Claude, Sicherung, Zurücksetzen, Wiederherstellen
+  await page.click('[data-act="home"]');
+  await page.evaluate(() => window.__LW.unlockParents());
+  await page.click('[data-act="parents"]');
+  let dl = page.waitForEvent('download'); await page.click('[data-act="report_dl"]'); let d = await dl;
+  const rep = JSON.parse(readFileSync(await d.path(), 'utf8'));
+  T.ok(rep.kind === 'bericht' && rep.themen.length > 10 && rep.fehler.length >= 5 && rep.gemeldet.length === 1 && rep.interview.lieblingsfach === 'Mathe', 'Bericht für Claude enthält Themen, Fehler, Meldungen, Interview');
+  T.ok(/^bericht-\d{4}-\d\d-\d\d\.json$/.test(d.suggestedFilename()), 'Bericht-Dateiname');
+  dl = page.waitForEvent('download'); await page.click('[data-act="backup"]'); d = await dl;
+  const backupPath = await d.path();
+  await page.click('[data-act="reset"]'); await page.click('[data-act="reset2"]');
+  T.eq(await page.evaluate(() => window.__LW.S.xp), 0, 'Zurücksetzen löscht XP');
+  await page.evaluate(() => window.__LW.unlockParents()); await page.click('[data-act="parents"]');
+  await page.setInputFiles('#restore', backupPath);
+  await page.waitForSelector('.hero h1');
+  T.ok(await page.evaluate(() => window.__LW.S.xp) > 0, 'Wiederherstellen bringt den Spielstand zurück');
+  await page.context().close();
+
+  // H) Alter Spielstand + Elfmeter-Blitz
+  page = await newPage(`localStorage.setItem('lernwelt_v1', ${JSON.stringify(fixture)}); localStorage.setItem('lernwelt_tuer', String(Date.now()+86400000)); localStorage.setItem('lernwelt_test','1');`);
+  await page.goto(srv.url); await page.waitForSelector('.hero h1');
+  T.eq(await page.textContent('.hero h1'), 'Sturmfaust', 'alter Spielstand lädt (Heldenname)');
+  T.ok(await page.$('[data-act="blitz"]'), 'Elfmeter-Blitz ist freigeschaltet');
+  await page.click('[data-act="blitz"]'); await page.keyboard.press('Enter');
+  for (let i = 0; i < 4; i++) { const g = await G(page); counter++; await solve(page, g.cur, 'kb'); await sleep(50); }
+  await page.evaluate(() => { window.__LW.G.end = Date.now() - 1; });
+  T.ok(await page.waitForSelector('text=Abpfiff', { timeout: 4000 }).catch(() => null), 'Elfmeter-Blitz endet');
+  T.ok(await page.evaluate(() => window.__LW.S.bestBlitz) >= 4, 'Tore werden gezählt');
+  // Weitere Bildschirme öffnen sich ohne Fehler
+  await page.click('[data-act="home"]');
+  for (const act of ['achs', 'portal']) { await page.click(`[data-act="${act}"]`); await page.waitForSelector('h2'); await page.click('[data-act="home"]'); }
+  await page.click('[data-act="map"]'); await page.click('[data-act="isle"][data-s="mathe"]'); await page.click('[data-act="pack"]'); await page.click('[data-act="sheet"]');
+  T.ok(await page.$('.sheet .pn'), 'Wissens-Schriftrolle öffnet sich');
+  // Quest-Runde aus der Tagesquest
+  await page.evaluate(() => window.__LW.home()); await page.click('[data-act="quest"] >> nth=0'); 
+  const gq = await G(page); if (gq.mode === 'story') await page.keyboard.press('Enter');
+  await playUntilEnd(page, {});
+  T.ok(await page.waitForSelector('text=/Runde beendet|Level geschafft/', { timeout: 3000 }).catch(() => null), 'Tagesquest-Runde läuft durch');
+  // Breite eines Handys: keine horizontale Scrollleiste
+  await page.setViewportSize({ width: 390, height: 800 }); await page.evaluate(() => window.__LW.home());
+  T.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'kein seitliches Scrollen auf schmalem Bildschirm');
+} catch (e) { T.ok(false, 'Abbruch: ' + (e.stack || e).toString().split('\n').slice(0, 3).join(' | ')); }
+T.ok(errors.length === 0, 'keine Fehler in der Browser-Konsole: ' + errors.slice(0, 5).join(' || '));
+await browser.close(); srv.close();
+process.exitCode = T.done() ? 0 : 1;
