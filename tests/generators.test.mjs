@@ -4,6 +4,7 @@ import { qty, wordTime, evalExpr, strip, num } from './lib/quantity.mjs';
 import { PACKS } from '../js/content.js';
 import { checkField, fieldText } from '../js/core/check.js';
 import { packSkills } from '../js/core/planner.js';
+import { RAID_PACK } from '../js/world/raid.js';
 
 export const typedOf = p => fieldText(p).match(/^[−\d\u202f\u00a0 ,]+/)[0].trim();
 const N = Number(process.env.N || 250);
@@ -186,5 +187,26 @@ for (const pack of PACKS) {
   for (const sk of resolved) { const [g, sys] = sk.split(':'); for (const tier of [1, 2, 3]) for (let i = 1; i <= 60; i++) { const seed = i * 7 + tier; try { const t = pack.make(g, sys, tier, null, seed); structural(t, `${pack.id} ${sk} (einzeln) Stufe ${tier} Seed ${seed}`); total++; } catch (err) { T.ok(false, `${pack.id} ${sk} einzeln: Absturz ${err.message}`); } } }
   for (const id of packSkills(pack).keys()) T.ok(pack.skillName(id.split('/')[1]).length > 3, `${id}: kein Name`);
   console.log(`  ${pack.id}: ${entries.size} Aufgabenvorlagen, ${resolved.size} Themen, ${total} Aufgaben erzeugt`);
+}
+
+// ---------- Raid-Rechnen (Mitspieler ohne eigene Lernwelt): unabhängig nachgerechnet ----------
+{
+  const LIM = { k2: [0, 100], k3: [0, 1000], k4: [0, 20000], profi: [0, 20000] };
+  let total = 0;
+  for (const lvl of RAID_PACK.levels) for (const tier of [1, 2]) for (let i = 1; i <= N * 4; i++) {
+    const seed = (i * 2246822519 + tier * 31 + lvl.length) >>> 0 || 1; const where = `raid ${lvl} Stufe ${tier} Seed ${seed}`;
+    let t; try { t = RAID_PACK.make('rechnen', lvl, tier, null, seed); } catch (err) { T.ok(false, `${where}: Absturz ${err.message}`); continue; }
+    total++; structural(t, where);
+    const m = strip(t.parts[0]).replace(/[\u202f\u00a0 ]/g, '').match(/^(\d+)([+−·:])(\d+)=$/);
+    T.ok(m, `${where}: Aufgabe nicht lesbar: ${t.parts[0]}`); if (!m) continue;
+    const a = +m[1], b = +m[3], ans = t.parts[1].ans;
+    const want = m[2] === '+' ? a + b : m[2] === '−' ? a - b : m[2] === '·' ? a * b : a / b;
+    T.ok(Number.isInteger(want) && want === ans, `${where}: ${a} ${m[2]} ${b} ≠ ${ans}`);
+    T.ok(want >= 0 && want <= LIM[lvl][1] && Math.max(a, b) <= LIM[lvl][1], `${where}: Zahl außerhalb des Bereichs für ${lvl}: ${a} ${m[2]} ${b}`);
+    if (lvl === 'k2' || lvl === 'k3') T.ok(!(m[2] === '·' || m[2] === ':') || Math.min(a, b) <= 10 && (m[2] === ':' ? ans <= 10 && b <= 10 : Math.max(a, b) <= 10), `${where}: kein Einmaleins: ${a} ${m[2]} ${b}`);
+    T.eq(RAID_PACK.answerText(t), fieldText(t.parts[1]), `${where}: Lösungstext passt nicht`);
+    T.ok(JSON.stringify(RAID_PACK.make('rechnen', lvl, tier, null, seed)) === JSON.stringify(t), `${where}: gleicher Seed ergibt andere Aufgabe`);
+  }
+  console.log(`  raid-rechnen: ${RAID_PACK.levels.length} Niveaus, ${total} Aufgaben erzeugt`);
 }
 process.exitCode = T.done() ? 0 : 1;
