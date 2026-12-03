@@ -1,13 +1,13 @@
 // Spielstand im Browser (localStorage). Das Format ist versioniert.
 // Regel: Ein Update ändert das Format nur zusammen mit einer Migration in MIGRATIONS und einem Test.
 export const KEY = 'lernwelt_v1';
-export const VERSION = 1;
+export const VERSION = 2;
 
 export function blank() {
   return {
     v: VERSION,
     created: Date.now(),
-    profile: { name: 'Tristan', heroName: '', setting: '', title: '', interview: null, storyOff: false },
+    profile: { name: 'Tristan', heroName: '', setting: '', title: '', interview: null, storyOff: false, rankFloor: 0 },
     xp: 0, hits: 0, maxCombo: 0, playMs: 0, bestBlitz: 0,
     days: {},        // 'JJJJ-MM-TT': {ms, n, r, quest: [Runden-IDs]}
     packs: {},       // packId: {lv: {'w-l': {done, stars, best}}, boss: {best, wins, tries}}
@@ -17,12 +17,32 @@ export function blank() {
     ach: {},
     gear: {},
     titles: {},
+    exams: [],       // selbst eingetragene Arbeiten/Tests: {id, kind, subject, date, title, packs, sections, note}
+    focus: {},       // Stärken/Schwächen der Eltern je Paket: {packId: {sec: {sectionId: 'stark'|'schwach'}, note}}
+    raid: { wins: 0, tries: 0, party: [] },
+    grades: {},      // Noten vergangener Arbeiten (nur auf diesem Gerät): {examId: '2'}
   };
 }
 
+// Rangstufen bis Version 1 (für die Migration: niemand verliert einen Rang)
+const RANK_XP_V1 = [0, 200, 600, 1200, 2000, 3200, 5000];
+const RANK_XP_V2 = [0, 600, 2000, 5000, 10000, 18000, 30000];
+const rankIdx = (tab, xp) => { let i = 0; tab.forEach((t, k) => { if (xp >= t) i = k; }); return i; };
+
 // Jede Migration bekommt den Stand der Version n und gibt Version n+1 zurück.
 export const MIGRATIONS = {
-  // 1: s => { …; s.v = 2; return s; }
+  // 1 → 2: Arbeiten selbst eintragen, Stärken/Schwächen, Raid; Ränge brauchen mehr XP, erreichte Ränge bleiben
+  1: s => {
+    s.exams = Array.isArray(s.exams) ? s.exams : [];
+    s.focus = s.focus && typeof s.focus === 'object' ? s.focus : {};
+    s.raid = s.raid && typeof s.raid === 'object' ? s.raid : { wins: 0, tries: 0, party: [] };
+    s.grades = s.grades && typeof s.grades === 'object' ? s.grades : {};
+    s.profile = s.profile || {};
+    const xp = Number(s.xp) || 0;
+    const old = rankIdx(RANK_XP_V1, xp), neu = rankIdx(RANK_XP_V2, xp);
+    s.profile.rankFloor = Math.max(Number(s.profile.rankFloor) || 0, old > neu ? old : 0);
+    s.v = 2; return s;
+  },
 };
 
 function deepFill(target, def) {

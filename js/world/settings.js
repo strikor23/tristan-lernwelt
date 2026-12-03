@@ -44,11 +44,14 @@ export const SETTINGS = {
     ranks: ['Knappe', 'Flügelträger', 'Wolkenreiter', 'Sturmreiter', 'Drachenklinge', 'Himmelsmeister', 'Legende von Aerion'],
   },
 };
-export const RANK_XP = [0, 200, 600, 1200, 2000, 3200, 5000];
+// Ränge: Ein 30-Minuten-Tag bringt grob 500–900 XP. Legende nach einigen Wochen, nicht nach Tagen.
+export const RANK_XP = [0, 600, 2000, 5000, 10000, 18000, 30000];
 
-export function rankOf(setting, xp) {
+// floor: Rang, der schon erreicht war (Ränge gehen nie verloren, auch wenn die Stufen umgestellt wurden)
+export function rankOf(setting, xp, floor = 0) {
   const S = SETTINGS[setting] || SETTINGS.klingen;
   let i = 0; for (let k = 0; k < RANK_XP.length; k++) if (xp >= RANK_XP[k]) i = k;
+  i = Math.min(RANK_XP.length - 1, Math.max(i, floor || 0));
   return { i, name: S.ranks[i], next: S.ranks[i + 1] || null, from: RANK_XP[i], to: RANK_XP[i + 1] || null };
 }
 
@@ -65,4 +68,7 @@ export const ACH = [
   ['weak', 'Schwachstellen-Jäger', 'Ein Schwachstellen-Training beendet.'], ['hits100', '100 Treffer', 'Hundert Aufgaben richtig.'], ['hits500', '500 Treffer', 'Fünfhundert Aufgaben richtig.'],
   ['boss', 'Bossbezwinger', 'Einen Endboss geschlagen.'], ['boss1', 'Note 1 gegen den Boss', 'Eine Probe-Arbeit mit Note 1.'], ['careful', 'Adlerauge', '10 Kontroll-Blicke im Endboss ohne Fehler.'],
   ['blitz10', 'Torjäger', 'Zehn Tore im Elfmeter-Blitz.'], ['report', 'Gemeldet', 'Eine kaputte Aufgabe gemeldet. Danke!'], ['mastered', 'Gemeistert', 'Ein Thema an zwei Tagen mit 90 % gelöst.'],
+  ['master5', 'Fünffach gemeistert', 'Fünf Themen gemeistert.'], ['master15', 'Themen-Meister', 'Fünfzehn Themen gemeistert.'],
+  ['plan', 'Mit Plan', 'Eine Arbeit oder einen Test eingetragen und den Lernplan gestartet.'], ['examready', 'Bereit', 'Den ganzen Lernpfad bis zur Arbeit geschafft.'],
+  ['raid', 'Gemeinsam stark', 'Einen Raid-Boss im Team besiegt.'], ['raid3', 'Eingespieltes Team', 'Drei Raids gewonnen.'],
 ];
