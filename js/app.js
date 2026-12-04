@@ -9,6 +9,7 @@ import { PACKS, EXAMS } from './content.js';
 import { SETTINGS, SUBJECTS, SUBJECT_NAMES, rankOf, ACH, GEAR_BY_RANK } from './world/settings.js';
 import { BRUDER } from './world/portal.js';
 import * as RAID from './world/raid.js';
+import * as NEON from './world/neon.js';
 
 // Türsperre (kein Tresor: der Code ist öffentlich). Passwort und Eltern-PIN nur als Prüfsumme.
 const GATE_HASH = 'b8f72db6f13aed7cad8ae3342e3230cf91f353ada7e482776e61229c3066588a';
@@ -32,7 +33,7 @@ const tpl = s => String(s).replace(/\{mentor\}/g, esc(SET().mentor)).replace(/\{
 const today = () => dayKey();
 const dayRec = () => S.days[today()] || (S.days[today()] = { ms: 0, n: 0, r: 0, quest: [] });
 
-function applyTheme() { document.documentElement.style.setProperty('--acc', SET().accent); }
+function applyTheme() { const r = document.documentElement; r.style.setProperty('--acc', SET().accent); r.dataset.world = S.profile.setting || ''; }
 function top(title, back = 'home') { return `<div class="row" style="margin:0 0 18px"><button class="btn" data-act="${back}">← Zurück</button><h2 style="flex:1">${title}</h2></div>`; }
 function view(html) { app.innerHTML = html; window.scrollTo(0, 0); }
 
@@ -92,19 +93,29 @@ function home() {
   const mastered = Object.values(S.skills).filter(k => k.mastered).length, seen = Object.keys(S.skills).length;
   const blitzOn = Object.values(S.packs).some(p => Object.values(p.lv).filter(x => x.done).length >= 2);
   const gear = GEAR_BY_RANK.slice(0, rk.i + 1).map(g => g[0]);
+  const prolog = !S.ach.prolog ? `<section class="pn story">${NEON.art('vex')}<button class="btn skip" data-act="prologok">Überspringen</button><p class="who">Prolog</p><p>${esc(set.prolog)}</p><p class="mut">So läuft’s: Bei einem Fehler bekommst du erst einen Tipp. Klappt es dann noch nicht, siehst du den Lösungsweg, und eine ähnliche Aufgabe kommt ein paar Aufgaben später nochmal. Enter prüft, Antippen reicht überall.</p><div class="row"><button class="btn red" data-act="prologok">Verstanden</button></div></section>` : '';
+  const countdown = exam && dl <= 21 ? `<section class="countdown"><span class="big dg">${dl}</span><div style="flex:1"><b>${dl === 0 ? 'Heute' : dl === 1 ? 'Morgen' : 'Tage bis'}: ${esc(exam.title)}</b><br><span>Phase „${esc(P.examPhase(dl).name)}“: ca. ${P.examPhase(dl).min} Minuten am Tag. ${dl <= 7 ? 'Die Tagesquest ist auf die Arbeit ausgerichtet.' : ''}</span></div><button class="btn red" data-act="training">Lernplan</button></section>` : '';
+  const nn = NEON.isNeon();
+  const menu = `<button class="btn" data-act="map">${nn ? 'Stadtplan' : 'Weltkarte'}</button>
+   <button class="btn" data-act="training">${nn ? 'Arbeiten' : 'Arbeiten und Tests'}</button>
+   ${blitzOn ? `<button class="btn" data-act="blitz">${nn ? 'Elfmeter-Blitz' : 'Minispiel: Elfmeter-Blitz'}</button>` : ''}
+   <button class="btn" data-act="achs">${nn ? 'Erfolge' : 'Erfolge und Ausrüstung'}</button>
+   <button class="btn" data-act="portal">${nn ? 'Portal' : 'Portal-Halle'}</button>
+   <button class="btn" data-act="parents">Eltern-Ecke</button>`;
+  if (nn) {
+    view(NEON.home({ prolog, countdown, menu, setName: set.name, title: S.profile.title, name: S.profile.heroName || S.profile.name, rank: rk, pct, xp: S.xp,
+      mastery: seen ? `${mastered} von ${seen} Themen gemeistert` : '', rounds: plan.rounds, done, nDone, minutes: plan.minutes,
+      nextIdx: plan.rounds.findIndex(x => !done.has(x.id)), allDone: nDone === plan.rounds.length }));
+    G = { mode: 'home' }; return;
+  }
   view(`<section class="pn hero"><div class="ht"><h1>${esc(S.profile.heroName || S.profile.name)}</h1><p class="sub">${esc(set.name)}${S.profile.title ? ' · ' + esc(S.profile.title) : ''}</p><p class="mut">${esc(rk.name)} · ${S.xp} XP${rk.next ? ` · noch ${Math.max(0, rk.to - S.xp)} XP bis „${esc(rk.next)}“` : ''}${seen ? ` · ${mastered} von ${seen} Themen gemeistert` : ''}</p><div class="bar" role="progressbar" aria-label="Fortschritt zum nächsten Rang" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div><div class="titles" aria-label="Ausrüstung">${gear.map(g => `<span class="pill">${esc(g)}</span>`).join('')}</div></div>${heroSVG()}</section>
-  ${!S.ach.prolog ? `<section class="pn story"><button class="btn skip" data-act="prologok">Überspringen</button><p class="who">Prolog</p><p>${esc(set.prolog)}</p><p class="mut">So läuft’s: Bei einem Fehler bekommst du erst einen Tipp. Klappt es dann noch nicht, siehst du den Lösungsweg, und eine ähnliche Aufgabe kommt ein paar Aufgaben später nochmal. Enter prüft, Antippen reicht überall.</p><div class="row"><button class="btn red" data-act="prologok">Verstanden</button></div></section>` : ''}
-  ${exam && dl <= 21 ? `<section class="countdown"><span class="big dg">${dl}</span><div style="flex:1"><b>${dl === 0 ? 'Heute' : dl === 1 ? 'Morgen' : 'Tage bis'}: ${esc(exam.title)}</b><br><span>Phase „${esc(P.examPhase(dl).name)}“: ca. ${P.examPhase(dl).min} Minuten am Tag. ${dl <= 7 ? 'Die Tagesquest ist auf die Arbeit ausgerichtet.' : ''}</span></div><button class="btn red" data-act="training">Lernplan</button></section>` : ''}
+  ${prolog}
+  ${countdown}
   <section class="pn"><div class="row" style="margin:0 0 12px"><h2 style="flex:1">Tagesquest</h2><span class="chip">${nDone}/${plan.rounds.length} Runden · ca. ${plan.minutes} min</span></div>
   <div class="quest">${plan.rounds.map((r, i) => `<div class="qr${done.has(r.id) ? ' done' : ''}"><span class="qn">${done.has(r.id) ? '✓' : i + 1}</span><div><b>${esc(r.name)}</b><span>${esc(r.desc)}</span></div><button class="btn${!done.has(r.id) && i === plan.rounds.findIndex(x => !done.has(x.id)) ? ' red' : ''}" data-act="quest" data-id="${r.id}">${done.has(r.id) ? 'Nochmal' : 'Los'}</button></div>`).join('')}</div>
   ${nDone === plan.rounds.length ? '<p><b>Tagesquest geschafft!</b> Alles Weitere ist Bonus.</p>' : ''}</section>
   <div class="acts">
-   <button class="btn" data-act="map">Weltkarte</button>
-   <button class="btn" data-act="training">Arbeiten und Tests</button>
-   ${blitzOn ? '<button class="btn" data-act="blitz">Minispiel: Elfmeter-Blitz</button>' : ''}
-   <button class="btn" data-act="achs">Erfolge und Ausrüstung</button>
-   <button class="btn" data-act="portal">Portal-Halle</button>
-   <button class="btn" data-act="parents">Eltern-Ecke</button></div>`);
+   ${menu}</div>`);
   G = { mode: 'home' };
 }
 
@@ -187,17 +198,34 @@ function examGo(id, k) {
 }
 function openExamBoss(e, q) {
   const p = packById(e.packs[0]); const h = Math.max(4, P.hearts(S, p));
-  storyScreen('Probe-Arbeit', esc(e.title), 'So wie in der echten Arbeit: gemischte Aufgaben, Zeitlimit, jede Aufgabe nur ein Versuch, vor dem Abgeben der Kontroll-Blick.', `Start mit ${h} Herzen`, 'goexam', { e: e.id, q: q || '' }, `<p class="mut">Danach siehst du eine Noten-Prognose und was du noch üben solltest.</p>`);
+  storyScreen('Probe-Arbeit', esc(e.title), 'So wie in der echten Arbeit: gemischte Aufgaben, Zeitlimit, jede Aufgabe nur ein Versuch, vor dem Abgeben der Kontroll-Blick.', `Start mit ${h} Herzen`, 'goexam', { e: e.id, q: q || '' }, `<p class="mut">Danach siehst du eine Noten-Prognose und was du noch üben solltest.</p>`, NEON.art('boss'));
 }
 
 /* ================= Weltkarte, Insel, Kapitel ================= */
 function map() {
   const set = SET();
+  if (NEON.isNeon()) return mapNeon(set);
   view(top('Weltkarte') + `<div class="isles">${SUBJECTS.map(sub => {
     const packs = PACKS.filter(p => p.subject === sub); const [nm, idea] = set.islands[sub];
     const prog = packs.map(p => P.packProgress(S, p));
     return `<button class="pn isle${packs.length ? '' : ' locked'}" style="--wc:${packs.length ? set.accent : '#555'}" data-act="${packs.length ? 'isle' : 'sealed'}" data-s="${sub}"><div class="wh"><h3>${esc(nm)}</h3><p>${SUBJECT_NAMES[sub]}</p></div><div class="ib">${packs.length ? `${packs.length} Kapitel · ${prog.reduce((a, p) => a + p.done, 0)}/${prog.reduce((a, p) => a + p.levels, 0)} Level` : '<b>Versiegelt.</b> Öffnet sich, sobald Stoff da ist.'}<p class="mut">${esc(idea)}</p></div></button>`;
   }).join('')}</div>`);
+  G = { mode: 'map' };
+}
+function mapNeon(set) {
+  const subjects = SUBJECTS.map(sub => ({ id: sub, name: set.islands[sub][0], subject: SUBJECT_NAMES[sub], open: PACKS.some(p => p.subject === sub) }));
+  const open = subjects.filter(s => s.open);
+  const cur = open[0];
+  const exam = P.nextExam(EX()); const ex = exam ? { title: exam.title, dl: P.daysUntil(exam.date) } : null;
+  let panel = '';
+  if (cur) {
+    const packs = PACKS.filter(p => p.subject === cur.id);
+    const nx = P.nextLevelAll(S, packs);
+    panel = `<p class="n-dtag">Distrikt · ${esc(cur.subject)}</p><h2>${esc(cur.name)}</h2><p>${esc(set.islands[cur.id][1])}</p>
+    ${nx ? `<button class="n-dr go" data-act="lvl" data-p="${nx.pack.id}" data-s="${nx.si}" data-l="${nx.li}"><span class="n-k">${nx.si + 1}.${nx.li + 1}</span><span><b>${esc(nx.level.name)}</b><small>Nächster Run · ${esc(nx.pack.short || nx.pack.title)}</small></span><span class="n-go">LOS ▸</span></button>` : ''}
+    ${packs.map(p => { const pr = P.packProgress(S, p); return `<button class="n-dr" data-act="pack" data-p="${p.id}"><span class="n-k">${pr.done}/${pr.levels}</span><span><b>${esc(p.title)}</b><small>${pr.mastered} von ${pr.skills} Themen gemeistert</small></span><span class="n-go">▸</span></button>`; }).join('')}`;
+  }
+  view(top('Stadtplan') + NEON.map({ subjects, current: cur && cur.id, exam: ex, panel, openCount: open.length }));
   G = { mode: 'map' };
 }
 function isle(sub) {
@@ -311,15 +339,15 @@ function solutionOf(t) {
 }
 
 /* ================= Spielablauf ================= */
-function storyScreen(who, h, txt, btn, act, data = {}, extra = '') {
+function storyScreen(who, h, txt, btn, act, data = {}, extra = '', art = '') {
   const btns = `<div class="row"><button class="btn red" data-act="${act}" ${Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ')}>${btn} <small>Enter</small></button><button class="btn" data-act="map">Zur Karte</button></div>`;
-  view(`<section class="pn story">${txt ? `<button class="btn skip" data-act="${act}" ${Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ')}>Überspringen</button>` : ''}<p class="who">${who}</p><h2>${h}</h2>${txt ? `<p>${txt}</p>` : ''}${extra}${btns}</section>`);
+  view(`<section class="pn story">${art}${txt ? `<button class="btn skip" data-act="${act}" ${Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ')}>Überspringen</button>` : ''}<p class="who">${who}</p><h2>${h}</h2>${txt ? `<p>${txt}</p>` : ''}${extra}${btns}</section>`);
   G = { mode: 'story', enter: () => ACT[act](data) };
   app.querySelector('.btn.red').focus();
 }
 function openLevel(pid, si, li, fromQuest) {
   const p = packById(pid), s = p.sections[si], l = s.lv[li];
-  storyScreen(`${esc(s.name)} · Level ${si + 1}.${li + 1}`, esc(l.name), (li === 0 ? tpl(esc(s.story)) + '</p><p>' : '') + tpl(esc(l.story)), 'Los geht’s', 'go', { p: pid, s: si, l: li, q: fromQuest || '' }, `<p class="mut">${NPL} Aufgaben · Spezialattacke bei Combo ×5: ${esc(s.attack)}</p>`);
+  storyScreen(`${esc(s.name)} · Level ${si + 1}.${li + 1}`, esc(l.name), (li === 0 ? tpl(esc(s.story)) + '</p><p>' : '') + tpl(esc(l.story)), 'Los geht’s', 'go', { p: pid, s: si, l: li, q: fromQuest || '' }, `<p class="mut">${NPL} Aufgaben · Spezialattacke bei Combo ×5: ${esc(s.attack)}</p>`, NEON.art('vex'));
 }
 function startPlay(mode, tasks, meta) {
   if (mode === 'level' || mode === 'train') tasks = withExamples(tasks);
@@ -341,13 +369,15 @@ function hud() {
 }
 function renderTask() {
   const t = G.cur, boss = G.mode === 'boss';
-  view(hud() + `<article class="pn task${boss ? ' boss' : ''}"><p class="prm">${t.retry ? '<span class="chip combo">Nochmal, mit neuen Zahlen!</span> ' : ''}${t.prompt}</p>${t.text ? `<p class="stxt">${t.text}</p>` : ''}${t.fig || ''}${TV.renderBody(t, G.st, boss)}<div id="ctrl"></div><div id="fb" aria-live="polite"></div>${G.mode !== 'blitz' && G.mode !== 'raid' ? `<div class="taskbar"><button class="linkbtn" data-act="report">⚑ Aufgabe melden</button></div>` : ''}</article>`);
+  const side = NEON.side(boss ? 'boss' : 'fokus');
+  view(hud() + `${side ? '<div class="n-field">' : ''}<article class="pn task${boss ? ' boss' : ''}"><p class="prm">${t.retry ? '<span class="chip combo">Nochmal, mit neuen Zahlen!</span> ' : ''}${t.prompt}</p>${t.text ? `<p class="stxt">${t.text}</p>` : ''}${t.fig || ''}${TV.renderBody(t, G.st, boss)}<div id="ctrl"></div><div id="fb" aria-live="polite"></div>${G.mode !== 'blitz' && G.mode !== 'raid' ? `<div class="taskbar"><button class="linkbtn" data-act="report">⚑ Aufgabe melden</button></div>` : ''}</article>${side ? side + '</div>' : ''}`);
   TV.mount(app, t, G.st);
 }
 function renderExample() {
   const t = G.cur, { ans, steps } = solutionOf(t); G.done = true;
-  view(hud() + `<article class="pn task example"><p class="who">Lösungsbeispiel · Neues Thema</p><p class="prm">${t.prompt}</p>${t.text ? `<p class="stxt">${t.text}</p>` : ''}${t.fig || ''}
-  <div class="fb sol"><h3>So geht’s</h3><ol class="steps">${steps.filter(Boolean).map(x => `<li>${x}</li>`).join('')}</ol><p>Lösung: <span class="ansl">${ans}</span></p>${t.vis ? `<div class="vis">${t.vis}</div>` : ''}<p class="mut">Schau dir das in Ruhe an. Gleich kommt so eine Aufgabe für dich.</p><button class="btn blk" data-act="next">Verstanden, jetzt ich <small>Enter</small></button></div></article>`);
+  const side = NEON.side('vex');
+  view(hud() + `${side ? '<div class="n-field">' : ''}<article class="pn task example"><p class="who">Lösungsbeispiel · Neues Thema</p><p class="prm">${t.prompt}</p>${t.text ? `<p class="stxt">${t.text}</p>` : ''}${t.fig || ''}
+  <div class="fb sol"><h3>So geht’s</h3><ol class="steps">${steps.filter(Boolean).map(x => `<li>${x}</li>`).join('')}</ol><p>Lösung: <span class="ansl">${ans}</span></p>${t.vis ? `<div class="vis">${t.vis}</div>` : ''}<p class="mut">Schau dir das in Ruhe an. Gleich kommt so eine Aufgabe für dich.</p><button class="btn blk" data-act="next">Verstanden, jetzt ich <small>Enter</small></button></div></article>${side ? side + '</div>' : ''}`);
   app.querySelector('[data-act="next"]').focus({ preventScroll: true });
 }
 function rerenderBody() { // bei Schritt-Aufgaben nach jeder Stufe
@@ -416,7 +446,7 @@ function onRight(t, fb) {
   if (G.combo >= 5) unlock('c5'); if (G.combo >= 10) unlock('c10'); if (G.combo >= 20) unlock('c20');
   if (!boss && first && G.combo > 0 && G.combo % 5 === 0) { xp += 20; head = (G.attack || 'Spezialattacke').toUpperCase() + '!'; sub = `Sorgfalts-Serie ×${G.combo} · +20 XP`; }
   if (boss) { G.bossHP -= 100 / G.total; sub = `${esc(G.title)} wankt!`; }
-  G.xpGain += xp; S.xp += xp; save(); burst(head, sub);
+  G.xpGain += xp; S.xp += xp; save(); burst(head, sub); NEON.mood(boss ? 'bosshit' : G.combo >= 3 ? 'combo' : 'treffer');
   fb.innerHTML = `<div class="fb ok"><h3>${esc(head)}</h3><p>${!first ? 'Mit dem Tipp geknackt. Genau so lernt man!' : t.retry ? 'Comeback! Aus dem Fehler gelernt, diesmal sitzt es.' : rpick(PRAISE)} <b>+${xp} XP</b>${extra.length ? ' · ' + extra.join(' · ') : ''}</p><button class="btn blk" data-act="next">Weiter <small>Enter</small></button></div>`;
   TV.lock(app); app.querySelector('[data-act="next"]').focus({ preventScroll: true });
   if (!boss) app.querySelector('.hud').outerHTML = hud();
@@ -431,7 +461,7 @@ function onWrong(t, r, fb, choiceIdx) {
     logErr(t, r.given);
     if (!G.failed.has(t.uid)) { G.failed.add(t.uid); G.wrongTasks++; }
   }
-  G.combo = 0; G.tries++;
+  G.combo = 0; G.tries++; NEON.mood(boss ? 'bosswin' : 'fehler');
   if (t.kind === 'choice' && choiceIdx != null) app.querySelector(`.opt[data-i="${choiceIdx}"]`)?.classList.add('no');
   if (boss) { G.hearts--; G.wrongList.push(t.skill); finalizeError(false); showSol(fb, true); save(); return; }
   if (G.tries === 1) {
@@ -544,7 +574,7 @@ function endRound() {
   save();
   const ach = G.newAch; const wasLevel = G.mode === 'level'; const back = G;
   const nx = wasLevel ? P.nextLevel(S, packById(back.pid)) : null;
-  view(`<section class="pn story"><p class="who">${wasLevel ? 'Level geschafft' : 'Runde beendet'}</p><h2>${esc(back.title)}</h2>${stars(st)}
+  view(`<section class="pn story">${NEON.art('face', st === 3 ? 'treffer' : 'fokus')}<p class="who">${wasLevel ? 'Level geschafft' : 'Runde beendet'}</p><h2>${esc(back.title)}</h2>${stars(st)}
   <div class="res"><div>Richtig beim ersten Versuch<b>${back.firstRight}/${back.total - (back.exN || 0)}</b></div><div>Zeit<b>${mmss(ms)}</b>${best && wasLevel ? '<span class="chip combo">neue Bestzeit</span>' : ''}</div><div>XP<b>+${back.xpGain}</b></div>${wasLevel ? `<div>Herzen für den Boss<b>${P.hearts(S, packById(back.pid))}</b></div>` : ''}</div>
   ${mentorNote(back)}${gearNew ? `<p><b>Ausrüstung erhalten: ${esc(gearNew)}!</b> Ein Splitter leuchtet wieder.</p>` : ''}${ach.length ? `<p>Neue Erfolge: <b>${ach.map(esc).join(', ')}</b></p>` : ''}${questMsg}
   <p>${st === 3 ? 'Makellos. Keine einzige Unsauberkeit.' : st === 2 ? 'Starke Runde! Die Fehler hast du direkt nachgeholt.' : 'Geschafft! Was gewackelt hat, kommt in den nächsten Tagen gezielt wieder.'}</p>
@@ -556,7 +586,7 @@ function endRound() {
 function openBoss(pid, quest) {
   const p = packById(pid), h = P.hearts(S, p);
   if (h < 3) { toast('Du brauchst mindestens 3 Herzen. Schaffe zuerst ein paar Level!'); return packView(pid); }
-  storyScreen('Endboss', esc(p.boss.name), tpl(esc(p.boss.intro)), `Kämpfen mit ${h} Herzen`, 'gob', { p: pid, q: quest || '' }, `<p class="mut">Die Probe-Arbeit: ${p.boss.tasks.length} Aufgaben, ${p.boss.minutes} Minuten. Jede Aufgabe nur <b>ein</b> Versuch. Vor dem Abgeben kommt der Kontroll-Blick. Ein Fehler kostet ein Herz.</p>`);
+  storyScreen('Endboss', esc(p.boss.name), tpl(esc(p.boss.intro)), `Kämpfen mit ${h} Herzen`, 'gob', { p: pid, q: quest || '' }, `<p class="mut">Die Probe-Arbeit: ${p.boss.tasks.length} Aufgaben, ${p.boss.minutes} Minuten. Jede Aufgabe nur <b>ein</b> Versuch. Vor dem Abgeben kommt der Kontroll-Blick. Ein Fehler kostet ein Herz.</p>`, NEON.art('boss'));
 }
 function endBoss() {
   const ms = Date.now() - G.t0; S.playMs += ms; dayRec().ms += ms;
@@ -571,7 +601,7 @@ function endBoss() {
   const pack = packById(G.pid); const wrongSk = [...new Set(G.wrongList)];
   const bossName = G.bossName || pack.boss.name, examRun = !!G.examRun;
   const timeUp = Date.now() > G.deadline;
-  view(`<section class="pn story" style="border-left-color:${win ? 'var(--grn)' : 'var(--red)'}"><p class="who">Endboss</p><h2>${examRun ? (win ? 'Probe-Arbeit geschafft!' : 'Probe-Arbeit: Da geht noch was') : win ? esc(bossName) + ' ist besiegt!' : esc(bossName) + ' hat diesmal gewonnen'}</h2>
+  view(`<section class="pn story" style="border-left-color:${win ? 'var(--grn)' : 'var(--red)'}">${NEON.art('face', win ? 'down' : 'boss')}<p class="who">Endboss</p><h2>${examRun ? (win ? 'Probe-Arbeit geschafft!' : 'Probe-Arbeit: Da geht noch was') : win ? esc(bossName) + ' ist besiegt!' : esc(bossName) + ' hat diesmal gewonnen'}</h2>
   <div class="res"><div>Noten-Prognose<b class="big">${note}</b></div><div>Richtig<b>${G.right}/${G.total}</b></div><div>Zeit<b>${mmss(ms)}</b></div><div>Herzen übrig<b>${Math.max(0, G.hearts)}</b></div></div>
   <p>${timeUp ? 'Die Zeit ist abgelaufen. ' : ''}${win ? (note <= 2 ? 'Mit dieser Form gehst du entspannt in die Arbeit.' : 'Geschafft! Unten steht, was noch wackelt.') : `Kein Drama: Genau dafür ist die Probe da. ${answered < G.total ? `(Du bist bis Aufgabe ${answered} gekommen.)` : ''}`}</p>
   ${wrongSk.length ? `<p><b>Noch üben:</b> ${wrongSk.map(k => esc(pack.skillName(k))).join(', ')}</p>` : ''}
@@ -798,7 +828,7 @@ const ACT = {
   onbdone: () => { S.profile.interview = { lieblingsfach: G.fav, nervt: document.getElementById('q2').value.trim(), ziel: document.getElementById('q3').value.trim(), am: today() }; save(); home(); },
   onbskip: () => { S.profile.interview = { uebersprungen: true, am: today() }; save(); home(); },
   prologok: () => { S.ach.prolog = Date.now(); save(); home(); },
-  isle: d => isle(d.s), sealed: () => toast('Diese Insel ist noch versiegelt. Sie öffnet sich, sobald es Stoff dafür gibt.'),
+  isle: d => isle(d.s), sealed: () => toast(NEON.isNeon() ? 'Dieser Distrikt ist noch versiegelt. Er öffnet sich, sobald es Stoff dafür gibt.' : 'Diese Insel ist noch versiegelt. Sie öffnet sich, sobald es Stoff dafür gibt.'),
   pack: d => packView(d.p), packintro: d => { P.packState(S, d.p).introSeen = 1; save(); packView(d.p); },
   sheet: d => sheet(d.p),
   lvl: d => openLevel(d.p, +d.s, +d.l),

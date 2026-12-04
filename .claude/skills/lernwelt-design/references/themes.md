@@ -12,12 +12,13 @@ Papier oder Nacht als Grund, Tusche als Kontur, Rasterpunkte als Schatten, harte
 - Bild: Silhouetten mit weißer Innenkontur, roter Sonnenkreis, Wellen als Tuschestriche, Rasterverläufe.
 - Wörter: Klinge, Insel, Prüfung, ZACK!, SCHNITT!
 
-## Neon-Distrikt 7 (Nachtarena)
+## Neon-Distrikt 7 (Nachtarena) – gebaut
 - Gefühl: Auswahlbildschirm eines Kampfspiels bei Nacht.
-- Farben: Nacht #0b0d17, Panel #151a2c, Cyan #22e1ff, Magenta #ff2e88, Gelb #ffe45c.
-- Schrift: Chakra Petch oder Rajdhani (Display, schmal), Zen Kaku Gothic New (Text).
-- Bild: schräg geschnittene Panels, Scanlines, Leuchtkanten, Stadt-Silhouette, Glitch nur bei Fehlern.
+- Farben: Nacht #07080f, Panel #0f1428, Cyan #22e1ff, Magenta #ff2e88, Gelb #ffe45c. Bedeutung: Magenta = Fehler, Cyan = richtig, Gelb = Hauptaktion.
+- Schrift: Big Shoulders Display (Display), Chakra Petch (Knöpfe, Etiketten), Zen Kaku Gothic New (Text).
+- Bild: schräg geschnittene Panels, Scanlines, Leuchtkanten, Stadt im Hintergrund, Glitch nur bei Fehlern.
 - Wörter: Kern, Distrikt, Run, SYNC!, HACKED!
+- Umsetzung: `css/neon.css` (alles unter `[data-world=neon]`), `js/world/neon.js` (Startseite, Stadtplan, Seitenleiste im Spiel, Bilder), Bilder in `img/neon/`. Stadtplan-Punkte und Nebel stehen in `DISTRICTS` in Prozent des Bildes. Der Browser-Test spielt die Welt einmal durch (Teil L).
 
 ## Himmelsfestung Aerion (Farbseite / Abenteuerkarte)
 - Gefühl: farbige Titelseite eines Abenteuer-Mangas, Weite und Wind.

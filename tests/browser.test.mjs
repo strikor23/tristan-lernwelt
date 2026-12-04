@@ -2,7 +2,7 @@
 // Jeder Aufgabentyp wird über die echte Oberfläche gelöst, Fehler-Ablauf, Endboss, Eltern-Ecke,
 // Bericht, Sicherung und ein alter Spielstand werden durchgespielt.
 import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { suite } from './lib/harness.mjs';
 import { serve } from './lib/server.mjs';
@@ -188,6 +188,7 @@ try {
   page = await newPage(`localStorage.setItem('lernwelt_v1', ${JSON.stringify(fixture)}); localStorage.setItem('lernwelt_tuer', String(Date.now()+86400000)); localStorage.setItem('lernwelt_test','1');`);
   await page.goto(srv.url); await page.waitForSelector('.hero h1');
   T.eq(await page.textContent('.hero h1'), 'Sturmfaust', 'alter Spielstand lädt (Heldenname)');
+  T.ok(await page.evaluate(() => document.documentElement.dataset.world === 'klingen' && !document.querySelector('.n-home')), 'Klingen-Welt behält ihr Aussehen');
   T.ok(await page.$('[data-act="blitz"]'), 'Elfmeter-Blitz ist freigeschaltet');
   await page.click('[data-act="blitz"]'); await page.keyboard.press('Enter');
   for (let i = 0; i < 4; i++) { const g = await G(page); counter++; await solve(page, g.cur, 'kb'); await sleep(50); }
@@ -288,6 +289,58 @@ try {
   await page.evaluate(() => window.__LW.training()); T.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'Lernplan: kein seitliches Scrollen auf schmalem Bildschirm');
   await page.click('[data-act="home"]'); await page.click('[data-act="portal"]'); await page.click('[data-act="raid"]'); T.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'Raid-Aufstellung: kein seitliches Scrollen auf schmalem Bildschirm');
   await page.evaluate(() => window.__LW.unlockParents()); await page.evaluate(() => window.__LW.home()); await page.click('[data-act="parents"]'); T.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'Eltern-Ecke: kein seitliches Scrollen auf schmalem Bildschirm');
+  // L) Welt „Neon-Distrikt 7“: gleiche Abläufe, eigenes Aussehen
+  const neonFix = JSON.parse(fixture); neonFix.profile.setting = 'neon';
+  page = await newPage(`localStorage.setItem('lernwelt_v1', ${JSON.stringify(JSON.stringify(neonFix))}); localStorage.setItem('lernwelt_tuer', String(Date.now()+86400000)); localStorage.setItem('lernwelt_test','1');`);
+  const bad = [];
+  page.on('response', r => { if (r.status() >= 400) bad.push(r.status() + ' ' + r.url()); });
+  page.on('requestfailed', r => { if (!/fonts\.(googleapis|gstatic)/.test(r.url())) bad.push('abgebrochen ' + r.url()); });
+  const imgOk = sel => page.waitForFunction(q => { const l = [...document.querySelectorAll(q)]; return l.length > 0 && l.every(i => i.complete && i.naturalWidth > 0); }, sel, { timeout: 4000 }).then(() => true, () => false);
+  const noSideScroll = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+  // jedes Bild, das das Theme nennt, liegt auch im Repository
+  const neonSrc = readFileSync(new URL('../css/neon.css', import.meta.url), 'utf8') + readFileSync(new URL('../js/world/neon.js', import.meta.url), 'utf8');
+  const neonImgs = [...new Set(neonSrc.match(/[\w-]+\.webp/g))];
+  const missing = neonImgs.filter(f => !existsSync(new URL('../img/neon/' + f, import.meta.url)));
+  T.ok(neonImgs.length >= 8 && missing.length === 0, 'Neon: alle Bilder vorhanden ' + missing.join(', '));
+  await page.goto(srv.url); await page.waitForSelector('.hero h1');
+  T.eq(await page.evaluate(() => document.documentElement.dataset.world), 'neon', 'Neon: Welt ist aktiv');
+  T.eq(await page.textContent('.hero h1'), 'Sturmfaust', 'Neon: Heldenname auf der Startseite');
+  T.ok(await page.$('.n-home .quest .qr[data-act="quest"]') && await page.$('.acts [data-act="training"]') && await page.$('.acts [data-act="map"]'), 'Neon: Tagesquest und Menü sind da');
+  T.ok(await imgOk('.n-art img'), 'Neon: Held-Bild lädt');
+  // Stadtplan: offene Distrikte führen zu den Kapiteln, versiegelte liegen im Nebel
+  await page.click('[data-act="map"]'); await page.waitForSelector('.n-map');
+  T.ok(await imgOk('.n-mapbox img'), 'Neon: Stadtplan lädt');
+  T.eq(await page.$$eval('.n-fog', l => l.length), await page.$$eval('.n-pin.lock', l => l.length), 'Neon: jeder versiegelte Distrikt liegt im Nebel');
+  T.ok(await page.$('.n-pin.boss[data-act="training"]'), 'Neon: Glitch-Festung führt zu Arbeiten und Tests');
+  const pinBox = await page.$eval('.n-pin.boss .plate', e => { const r = e.getBoundingClientRect(), m = e.closest('.n-mapbox').getBoundingClientRect(); return r.right <= m.right + 1 && r.left >= m.left - 1; });
+  T.ok(pinBox, 'Neon: Schild der Glitch-Festung bleibt im Bild');
+  // nächster Run direkt aus dem Distrikt-Panel, mit Vex im Intro und Gesicht neben der Aufgabe
+  await page.click('.n-panel [data-act="lvl"]'); await page.waitForSelector('.story');
+  T.ok(await imgOk('.story .n-vex'), 'Neon: Vex im Level-Intro');
+  await page.keyboard.press('Enter'); await page.waitForSelector('.task');
+  T.ok(await page.$('.n-field .task') && await imgOk('#nface'), 'Neon: Aufgabe mit Seitenleiste');
+  const lvN = await playUntilEnd(page, {});
+  T.ok(lvN.n >= 3 && await page.waitForSelector('text=/Level geschafft|Runde beendet/', { timeout: 3000 }).catch(() => null), `Neon: Level läuft durch (${lvN.n} Aufgaben)`);
+  T.ok(await imgOk('.story .n-face'), 'Neon: Ergebnis zeigt das Gesicht');
+  // Distrikt öffnen, Kapitel, Endboss
+  await page.evaluate(() => { const ps = window.__LW.S.packs['mathe-groessen']; ps.lv['0-0'] = { done: 1, stars: 3 }; ps.lv['0-1'] = { done: 1, stars: 2 }; window.__LW.save(); window.__LW.home(); });
+  await page.click('[data-act="map"]'); await page.click('[data-act="isle"][data-s="mathe"]'); await page.click('[data-act="pack"]');
+  await page.click('.bossp [data-act="boss"]'); await page.waitForSelector('.story');
+  T.ok(await imgOk('.story .n-boss'), 'Neon: Boss im Intro');
+  await page.keyboard.press('Enter'); await page.waitForSelector('.task');
+  T.ok(await page.$('.n-facebox.boss'), 'Neon: Boss neben der Aufgabe');
+  await playUntilEnd(page, {});
+  T.ok(await page.waitForSelector('text=Noten-Prognose', { timeout: 3000 }).catch(() => null), 'Neon: Endboss zeigt Noten-Prognose');
+  T.ok(await imgOk('.story .n-face'), 'Neon: Boss-Ende zeigt das Gesicht');
+  // Treffer-Effekt hat sein Bild
+  T.ok(await page.evaluate(() => { const b = document.querySelector('#burst .bg'); return !!b && /treffer\.webp/.test(getComputedStyle(b).backgroundImage); }), 'Neon: Treffer-Effekt nutzt das Bild');
+  // Handy-Breite
+  await page.setViewportSize({ width: 390, height: 800 }); await page.evaluate(() => window.__LW.home());
+  T.ok(await noSideScroll(), 'Neon-Startseite: kein seitliches Scrollen auf schmalem Bildschirm');
+  await page.click('[data-act="map"]'); await page.waitForSelector('.n-map');
+  T.ok(await noSideScroll(), 'Neon-Stadtplan: kein seitliches Scrollen auf schmalem Bildschirm');
+  T.ok(bad.length === 0, 'Neon: alle Dateien laden ' + bad.slice(0, 5).join(' || '));
+  await page.context().close();
 } catch (e) { T.ok(false, 'Abbruch: ' + (e.stack || e).toString().split('\n').slice(0, 3).join(' | ')); }
 T.ok(errors.length === 0, 'keine Fehler in der Browser-Konsole: ' + errors.slice(0, 5).join(' || '));
 await browser.close(); srv.close();
