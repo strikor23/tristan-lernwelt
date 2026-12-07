@@ -1,7 +1,7 @@
 // Spielstand im Browser (localStorage). Das Format ist versioniert.
 // Regel: Ein Update ändert das Format nur zusammen mit einer Migration in MIGRATIONS und einem Test.
 export const KEY = 'lernwelt_v1';
-export const VERSION = 2;
+export const VERSION = 3;
 
 export function blank() {
   return {
@@ -21,6 +21,7 @@ export function blank() {
     focus: {},       // Stärken/Schwächen der Eltern je Paket: {packId: {sec: {sectionId: 'stark'|'schwach'}, note}}
     raid: { wins: 0, tries: 0, party: [] },
     grades: {},      // Noten vergangener Arbeiten (nur auf diesem Gerät): {examId: '2'}
+    vocab: {},       // Vokabeltraining je Liste: {packId: {w: {wortId: {c, r, x, d, ok, od, h, seen}}, upto, tests, conf, probes}}
   };
 }
 
@@ -42,6 +43,11 @@ export const MIGRATIONS = {
     const old = rankIdx(RANK_XP_V1, xp), neu = rankIdx(RANK_XP_V2, xp);
     s.profile.rankFloor = Math.max(Number(s.profile.rankFloor) || 0, old > neu ? old : 0);
     s.v = 2; return s;
+  },
+  // 2 → 3: Vokabeltraining (Englisch, später Latein) bekommt einen eigenen Bereich; sonst bleibt alles gleich
+  2: s => {
+    s.vocab = s.vocab && typeof s.vocab === 'object' && !Array.isArray(s.vocab) ? s.vocab : {};
+    s.v = 3; return s;
   },
 };
 

@@ -71,4 +71,5 @@ export const ACH = [
   ['master5', 'Fünffach gemeistert', 'Fünf Themen gemeistert.'], ['master15', 'Themen-Meister', 'Fünfzehn Themen gemeistert.'],
   ['plan', 'Mit Plan', 'Eine Arbeit oder einen Test eingetragen und den Lernplan gestartet.'], ['examready', 'Bereit', 'Den ganzen Lernpfad bis zur Arbeit geschafft.'],
   ['raid', 'Gemeinsam stark', 'Einen Raid-Boss im Team besiegt.'], ['raid3', 'Eingespieltes Team', 'Drei Raids gewonnen.'],
+  ['vok50', 'Wortschmied', '50 Vokabeln sicher.'], ['vok200', 'Sprachklinge', '200 Vokabeln sicher.'], ['vokprobe', 'Testreif', 'Einen Vokabel-Probetest mit Note 1.'],
 ];
