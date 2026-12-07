@@ -340,6 +340,22 @@ try {
     T.ok(vs.quest, 'Vokabelrunde wird in der Tagesquest abgehakt');
     T.ok(Object.values(vs.v.w).filter(k => k.r > 0).length >= 4 && Object.values(vs.v.w).some(k => k.x > 0), 'Lernstand je Wort gespeichert (richtig und falsch)');
     T.eq(vs.v.upto, 'p194', 'Stand „gelernt bis“ aus dem Inhaltsverzeichnis');
+    // Dauertraining: schon gelernte Wörter (bis S. 194) werden direkt abgefragt, ohne Einführung
+    await vp.click('[data-act="home"]');
+    const testBefore = await vp.evaluate(() => JSON.stringify(Object.fromEntries(Object.entries(window.__LW.S.vocab['en-gl1'].w).filter(([k]) => k.startsWith('p195')))));
+    await vp.click('.qr:has-text("Dauertraining") [data-act="quest"]');
+    let dsteps = 0, dfirst = 0, dintro = 0;
+    for (let g = 0; g < 60; g++) {
+      if (await vp.$('text=Runde beendet')) break;
+      const r = await VR(); if (!r) break;
+      if (r.kind === 'intro' || r.kind === 'match') { dintro++; await vp.keyboard.press('Enter'); continue; }
+      if (await vp.$('text=Erstabfrage')) dfirst++;
+      await vp.fill('#vin', r.ans); await vp.keyboard.press('Enter');
+      T.ok(await vp.waitForSelector('.fb.ok', { timeout: 3000 }).catch(() => null), `Dauertraining: „${r.ans}“ richtig erkannt`);
+      dsteps++; await vp.keyboard.press('Enter');
+    }
+    T.ok(await vp.waitForSelector('text=Runde beendet', { timeout: 3000 }).catch(() => null) && dintro === 0 && dsteps >= 5 && dfirst === dsteps, `Dauertraining: ${dsteps} Erstabfragen ohne Einführung`);
+    T.ok(await vp.evaluate(before => { const w = window.__LW.S.vocab['en-gl1'].w; return ['p184:dog', 'p184:cat', 'p184:to-play', 'p184:i', 'p194:monday'].every(id => w[id] && w[id].r === 1) && JSON.stringify(Object.fromEntries(Object.entries(w).filter(([k]) => k.startsWith('p195')))) === before; }, testBefore), 'Dauertraining fragt nur Wörter bis S. 194 ab (Buch-Reihenfolge), Testwörter bleiben im Testtraining');
 
     // Tag vor dem Test: Papier-Probe und Probetest
     await vp.clock.setFixedTime(new Date('2026-12-10T15:00:00'));

@@ -64,6 +64,18 @@ for (let s = 0; s < 20; s++) {
   T.ok(r.every(x => ['intro', 'match', 'type', 'cloze', 'listen', 'spot'].includes(x.kind)), 'bekannte Aufgabenarten');
   T.ok(r.filter(x => x.kind === 'match').every(x => x.ws.length >= 3), 'Zuordnen mit mindestens drei Wörtern');
 }
+// Dauertrainer: schon in der Schule gelernte Wörter werden direkt abgefragt (keine Einführung), in Buch-Reihenfolge
+{
+  const S2 = blank(); V.vstate(S2, 'demo').upto = 'd2';
+  const r = V.dailyRound(S2, p, { now: t0, n: 16, firstMax: 3, rnd: mulberry(3) });
+  T.ok(r.length === 3 && r.every(x => x.w && x.kind !== 'intro' && x.kind !== 'match'), 'Dauertrainer: Erstabfrage ohne Einführung, höchstens firstMax');
+  T.ok(r.map(x => x.w.id).sort().join() === p.words.slice(0, 3).map(w => w.id).sort().join(), 'Dauertrainer: Erstabfrage in Buch-Reihenfolge');
+  V.record(S2, 'demo', p.words[0].id, { ok: false, now: t0 });
+  for (const w of p.words.slice(1, 3)) V.record(S2, 'demo', w.id, { ok: true, now: t0 });
+  const r2 = V.dailyRound(S2, p, { now: t0 + day, n: 16, firstMax: 3, rnd: mulberry(4) }).map(x => x.w.id);
+  T.ok(r2.includes(p.words[0].id) && r2.length >= 4 && p.words.slice(3, 6).every(w => r2.includes(w.id)), 'Dauertrainer: falsches Wort kommt am nächsten Tag wieder, dazu die nächsten Erstabfragen');
+  T.eq(new Set(r2).size, r2.length, 'Dauertrainer: kein Wort doppelt in einer Runde');
+}
 const test = { id: 't', pack: 'demo', date: '2026-12-11', secs: ['d3'] };
 const tr = V.testRound(S, p, test, { now: t0, rnd: mulberry(1) });
 T.ok(tr.filter(x => x.w).every(x => x.w.sec === 'd3'), 'Testtraining nur mit Wörtern des Tests');

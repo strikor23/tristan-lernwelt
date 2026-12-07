@@ -91,15 +91,19 @@ export function questRounds() {
   const out = [];
   for (const p of packs()) {
     const v = V.vstate(S(), p.id), t = nextTest(p.id);
-    const due = V.dailyRound(S(), p, { n: 99, newMax: 0 }).filter(s => s.w).length;
+    const due = V.dailyRound(S(), p, { n: 99, firstMax: 0 }).filter(s => s.w).length;
+    const unasked = V.activeWords(p, v).filter(w => V.isNew(v.w[w.id])).length, size = dailySize(p);
+    const reps = Math.min(due, size.n - Math.min(unasked, size.firstMax));
     if (t && V.daysUntil(t.date) <= 7) {
       const pl = V.testPlan(S(), p, t);
       if (pl.items.length) out.push({ id: 'vok-test-' + p.id, name: 'Vokabeltest-Training', desc: `${t.title}: ${pl.items[0].label}`, vok: { pack: p.id, test: t.id || t.date, k: 0 } });
     }
-    if (V.activeWords(p, v).length) out.push({ id: 'vok-' + p.id, name: 'Vokabeln ' + langName(p), desc: due ? `${Math.min(due, 16)} Wörter sind heute dran, bunt gemischt.` : 'Kurze Runde zum Wachhalten.', vok: { pack: p.id } });
+    if (V.activeWords(p, v).length) out.push({ id: 'vok-' + p.id, name: 'Vokabeln ' + langName(p) + ' (Dauertraining)', desc: unasked ? `${reps ? reps + ' Wiederholungen und ' : ''}${Math.min(unasked, size.firstMax)} alte Wörter, die die App noch nie abgefragt hat (noch ${unasked} offen).` : due ? `${Math.min(due, size.n)} Wörter sind heute dran, bunt gemischt.` : 'Kurze Runde zum Wachhalten.', vok: { pack: p.id } });
   }
   return out;
 }
+// Dauertraining: in Testwochen kürzer, damit die Zeit in die Testvorbereitung geht
+function dailySize(p) { const t = nextTest(p.id); return t && V.daysUntil(t.date) <= 4 ? { n: 10, firstMax: 5 } : { n: 16, firstMax: 10 }; }
 const langName = p => p.lang === 'en' ? 'Englisch' : p.lang === 'la' ? 'Latein' : p.title;
 export function homePanel() {
   const st = Object.values(STATE);
@@ -119,7 +123,7 @@ export function hub(pid) {
   const v = V.vstate(S(), p.id), t = nextTest(p.id);
   const act = V.activeWords(p, v);
   const cnt = { neu: 0, lernt: 0, wackelt: 0, sicher: 0 }; for (const w of act) cnt[V.status(v.w[w.id])]++;
-  const daily = V.dailyRound(S(), p, { n: 16 }).filter(s => s.w && s.kind !== 'intro');
+  const daily = V.dailyRound(S(), p, dailySize(p)).filter(s => s.w && s.kind !== 'intro');
   const shaky = act.filter(w => v.w[w.id]?.ok === false);
   let testHtml = '';
   if (t) {
@@ -133,9 +137,9 @@ export function hub(pid) {
   }
   X.view(X.top('Vokabeln ' + esc(langName(p))) + testHtml +
     `<section class="pn"><div class="row" style="margin:0 0 10px"><h3 style="flex:1">Tagestraining</h3><span class="chip">${act.length} Wörter gelernt</span></div>
-    <p>${daily.length ? `Heute sind <b>${daily.length}</b> Wörter dran: zuerst die, die du bald vergessen würdest, dazu die Wackler.` : 'Alles im grünen Bereich. Eine kurze Runde hält die Wörter wach.'}</p>
+    <p>${daily.length ? `Heute sind <b>${daily.length}</b> Wörter dran: zuerst die, die du bald vergessen würdest, dazu die Wackler${cnt.neu ? ' und alte Vokabeln, die die App noch nie abgefragt hat' : ''}.` : 'Alles im grünen Bereich. Eine kurze Runde hält die Wörter wach.'}</p>
     <div class="vbar small" role="img" aria-label="Alle gelernten Wörter: ${cnt.sicher} sicher"><i class="s" style="width:${act.length ? Math.round(cnt.sicher / act.length * 100) : 0}%"></i><i class="l" style="width:${act.length ? Math.round(cnt.lernt / act.length * 100) : 0}%"></i><i class="w" style="width:${act.length ? Math.round(cnt.wackelt / act.length * 100) : 0}%"></i></div>
-    <p class="mut"><i class="lg s"></i> ${cnt.sicher} sicher · <i class="lg l"></i> ${cnt.lernt} am Lernen · <i class="lg w"></i> ${cnt.wackelt} wackeln${cnt.neu ? ' · <i class="lg n"></i> ' + cnt.neu + ' neu' : ''}</p>
+    <p class="mut"><i class="lg s"></i> ${cnt.sicher} sicher · <i class="lg l"></i> ${cnt.lernt} am Lernen · <i class="lg w"></i> ${cnt.wackelt} wackeln${cnt.neu ? ' · <i class="lg n"></i> ' + cnt.neu + ' noch nicht abgefragt' : ''}</p>
     <div class="row"><button class="btn${t ? '' : ' red'}" data-act="vdaily" data-p="${p.id}">Training starten</button>${shaky.length ? `<button class="btn" data-act="verr" data-p="${p.id}">Fehlerwörter (${shaky.length})</button>` : ''}</div></section>
     <section class="pn"><h3>Wortliste</h3><p class="mut">Zum Nachschlagen. Gelernt wird aber beim Abrufen, nicht beim Lesen.</p>${p.sections.map(sc => { const ws = p.words.filter(w => w.sec === sc.id); const sure = ws.filter(w => V.isSure(v.w[w.id])).length; return `<details><summary>${esc(sc.name)} · S. ${esc(sc.pages)} <span class="mut">(${sure}/${ws.length} sicher)</span></summary><table class="lst vlist"><tbody>${ws.map(w => `<tr><td><button class="linkbtn" data-act="vsay" data-w="${esc(w.id)}" data-p="${p.id}" aria-label="${esc(w.en)} anhören">🔊</button> <b>${esc(w.en)}</b></td><td>${esc(w.de)}</td><td>${mark(v.w[w.id])}</td></tr>`).join('')}</tbody></table></details>`; }).join('')}</section>`);
   X.setG({ mode: 'vhub' });
@@ -229,7 +233,8 @@ function showType(w, kind) {
   if (kind === 'cloze') body = `<p class="prm">Setz das passende Wort ein.</p><p class="vcloze">${esc(w.ex).replace('___', inp)}</p><p class="mut">= ${deLine(w)}</p>`;
   else if (kind === 'listen') body = `<p class="prm">Hördiktat: Hör genau hin und schreib das englische Wort.</p><div class="row" style="margin-top:0"><button class="btn" data-act="vsaycur">🔊 Nochmal hören</button></div>${inp}`;
   else body = `<p class="prm">Auf Englisch:${typeBadge(w) ? ` <span class="tag">${typeBadge(w)}</span>` : ''}</p><p class="vde">${deLine(w)}</p>${inp}`;
-  X.view(hud() + `<article class="pn task">${R.cur.retry ? '<span class="chip combo">Nochmal, jetzt sitzt es!</span>' : ''}${body}<div id="vhint"></div><div class="row"><button class="btn red" id="chk" data-act="vcheck">Prüfen <small>Enter</small></button><button class="btn" data-act="vhelp">Tipp</button></div><div id="fb" aria-live="polite"></div><div class="taskbar"><button class="linkbtn" data-act="vreport">⚑ Wort melden</button></div></article>`);
+  const first = !R.cur.retry && V.isNew(V.vstate(S(), R.p.id).w[w.id]);
+  X.view(hud() + `<article class="pn task">${R.cur.retry ? '<span class="chip combo">Nochmal, jetzt sitzt es!</span>' : first ? '<span class="chip">Erstabfrage: Kennst du es noch?</span>' : ''}${body}<div id="vhint"></div><div class="row"><button class="btn red" id="chk" data-act="vcheck">Prüfen <small>Enter</small></button><button class="btn" data-act="vhelp">Tipp</button></div><div id="fb" aria-live="polite"></div><div class="taskbar"><button class="linkbtn" data-act="vreport">⚑ Wort melden</button></div></article>`);
   if (kind === 'listen') setTimeout(() => sayEN(w.en), 150);
   const i = document.getElementById('vin'); i.focus();
   X.setG({ mode: 'vok', enter: () => (R.done ? next() : R.copy ? copyCheck() : check()) });
@@ -487,7 +492,7 @@ export function report(state) {
 function findTest(p, id) { return allTests(p.id).find(t => (t.id || t.date) === id); }
 export const acts = {
   vhub: d => (ready() ? hub(d.p) : locked()),
-  vdaily: d => { const p = pack(d.p); startRound(p, V.dailyRound(S(), p, { voice: hasVoice() }), { title: 'Vokabel-Training', quest: d.q || null }); },
+  vdaily: d => { const p = pack(d.p); startRound(p, V.dailyRound(S(), p, Object.assign({ voice: hasVoice() }, dailySize(p))), { title: 'Vokabel-Training', quest: d.q || null }); },
   verr: d => { const p = pack(d.p), v = V.vstate(S(), p.id); const ws = p.words.filter(w => v.w[w.id]?.ok === false); startRound(p, V.errorRound(S(), p, ws.slice(0, 16)), { title: 'Fehlerwörter' }); },
   vprobeerr: () => { const { p } = R; const ws = R.probeWrong || []; startRound(p, V.errorRound(S(), p, ws), { title: 'Fehlerwörter' }); },
   vtest: d => {

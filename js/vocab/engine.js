@@ -211,7 +211,7 @@ export function pickKind(w, k, rnd = Math.random, opts = {}) {
 const shuffle = (a, rnd) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 // Tagestraining über alle gelernten Wörter: fällige zuerst (geringste Erinnerung), dann Wackler, dann neue
-export function dailyRound(S, pack, { now = Date.now(), n = 16, newMax = 6, rnd = Math.random, voice = false, extra = [] } = {}) {
+export function dailyRound(S, pack, { now = Date.now(), n = 16, firstMax = 10, rnd = Math.random, voice = false, extra = [] } = {}) {
   const v = vstate(S, pack.id); const today = dayKey(now);
   const act = activeWords(pack, v).concat(extra.filter(w => !activeWords(pack, v).includes(w)));
   const due = [], shaky = [], fresh = [], rest = [];
@@ -224,11 +224,13 @@ export function dailyRound(S, pack, { now = Date.now(), n = 16, newMax = 6, rnd 
   }
   due.sort((a, b) => currentR(v.w[a.id].c, now) - currentR(v.w[b.id].c, now));
   rest.sort((a, b) => currentR(v.w[a.id].c, now) - currentR(v.w[b.id].c, now));
-  const newOnes = fresh.slice(0, Math.max(0, Math.min(newMax, n - Math.min(due.length + shaky.length, n - 2))));
+  // Wörter aus dem Dauertrainer sind in der Schule schon gelernt: noch nie abgefragte werden direkt abgefragt
+  // (Erstabfrage, ohne Einführung), in Buch-Reihenfolge. Wer es kann, spart Zeit; was nicht sitzt, kommt öfter.
+  const firsts = fresh.slice(0, Math.max(0, Math.min(firstMax, n - Math.min(due.length + shaky.length, n - 4))));
   const reviews = [...shaky, ...due];
-  const fill = reviews.length + newOnes.length < n ? rest.slice(0, n - reviews.length - newOnes.length) : [];
-  const old = shuffle([...reviews, ...fill].slice(0, n - newOnes.length), rnd);
-  return buildSteps(S, pack, newOnes, old, { rnd, voice });
+  const fill = reviews.length + firsts.length < n ? rest.slice(0, n - reviews.length - firsts.length) : [];
+  const old = shuffle([...reviews.slice(0, n - firsts.length), ...firsts, ...fill].slice(0, n), rnd);
+  return buildSteps(S, pack, [], old, { rnd, voice });
 }
 // Vokabeltest-Training: nur die Wörter des Tests. Neue in Portionen, dann alles, was noch nicht sicher ist.
 export function testRound(S, pack, test, { now = Date.now(), n = 16, newMax = 10, rnd = Math.random, voice = false } = {}) {
