@@ -1,0 +1,23 @@
+{
+  "id": "en-gl1", "lang": "en", "subject": "englisch", "title": "Demo-Liste für den Klick-Test",
+  "sections": [
+    { "id": "p184", "name": "Teil 1", "pages": "1" },
+    { "id": "p194", "name": "Teil 2", "pages": "2" },
+    { "id": "p195", "name": "Teil 3", "pages": "3" }
+  ],
+  "words": [
+    { "en": "dog", "de": "Hund", "type": "noun", "sec": "p184", "ex": "My ___ likes bones." },
+    { "en": "cat", "de": "Katze", "type": "noun", "sec": "p184" },
+    { "en": "to play", "de": "spielen", "type": "verb", "sec": "p184", "ex": "We ___ football.", "exAns": "play" },
+    { "en": "I", "de": "ich", "type": "other", "sec": "p184" },
+    { "en": "Monday", "de": "Montag", "type": "noun", "sec": "p194" },
+    { "en": "small", "de": "klein", "type": "adj", "sec": "p194" },
+    { "en": "window", "de": "Fenster", "type": "noun", "sec": "p194" },
+    { "en": "beautiful", "de": "schön", "type": "adj", "sec": "p195", "ex": "What a ___ day!" },
+    { "en": "trousers", "de": "Hose", "type": "noun", "sec": "p195" },
+    { "en": "to wear", "de": "tragen (Kleidung)", "type": "verb", "sec": "p195" },
+    { "en": "jacket", "de": "Jacke", "type": "noun", "sec": "p195" },
+    { "en": "newspaper", "de": "Zeitung", "type": "noun", "sec": "p195" },
+    { "en": "I'm good at it.", "de": "Ich bin gut darin.", "type": "phrase", "sec": "p195" }
+  ]
+}

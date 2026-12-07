@@ -9,6 +9,7 @@ import { PACKS, EXAMS } from './content.js';
 import { SETTINGS, SUBJECTS, SUBJECT_NAMES, rankOf, ACH, GEAR_BY_RANK } from './world/settings.js';
 import { BRUDER } from './world/portal.js';
 import * as RAID from './world/raid.js';
+import * as VS from './vocab/screens.js';
 
 // Türsperre (kein Tresor: der Code ist öffentlich). Passwort und Eltern-PIN nur als Prüfsumme.
 const GATE_HASH = 'b8f72db6f13aed7cad8ae3342e3230cf91f353ada7e482776e61229c3066588a';
@@ -78,6 +79,8 @@ function onboarding(step = 1, pickId) {
 function questPlan() {
   const d = dayRec();
   if (!d.plan) { d.plan = P.buildQuest(S, PACKS, EX()); d.plan.exam = d.plan.exam && { date: d.plan.exam.date, title: d.plan.exam.title, packs: d.plan.exam.packs }; save(); }
+  // Vokabeln kommen zuerst (Tagesroutine: erst Englisch/Latein auffrischen, dann der Rest). Sie laden erst nach dem Entschlüsseln.
+  if (VS.ready() && !d.plan.vok) { const vr = VS.questRounds(); d.plan.vok = 1; if (vr.length) { d.plan.rounds = vr.concat(d.plan.rounds); d.plan.minutes = (d.plan.minutes || 0) + vr.length * 7; } save(); }
   return d.plan;
 }
 function home() {
@@ -98,7 +101,9 @@ function home() {
   <section class="pn"><div class="row" style="margin:0 0 12px"><h2 style="flex:1">Tagesquest</h2><span class="chip">${nDone}/${plan.rounds.length} Runden · ca. ${plan.minutes} min</span></div>
   <div class="quest">${plan.rounds.map((r, i) => `<div class="qr${done.has(r.id) ? ' done' : ''}"><span class="qn">${done.has(r.id) ? '✓' : i + 1}</span><div><b>${esc(r.name)}</b><span>${esc(r.desc)}</span></div><button class="btn${!done.has(r.id) && i === plan.rounds.findIndex(x => !done.has(x.id)) ? ' red' : ''}" data-act="quest" data-id="${r.id}">${done.has(r.id) ? 'Nochmal' : 'Los'}</button></div>`).join('')}</div>
   ${nDone === plan.rounds.length ? '<p><b>Tagesquest geschafft!</b> Alles Weitere ist Bonus.</p>' : ''}</section>
+  ${VS.homePanel()}
   <div class="acts">
+   ${VS.ready() ? '<button class="btn" data-act="vhub">Vokabeln</button>' : ''}
    <button class="btn" data-act="map">Weltkarte</button>
    <button class="btn" data-act="training">Arbeiten und Tests</button>
    ${blitzOn ? '<button class="btn" data-act="blitz">Minispiel: Elfmeter-Blitz</button>' : ''}
@@ -531,15 +536,7 @@ function endRound() {
   const bonus = st === 3 ? 30 : st === 2 ? 15 : 5; S.xp += bonus; G.xpGain += bonus;
   P.closeDay(S);
   let questMsg = '';
-  if (G.quest && G.quest !== 'exam') {
-    const d = dayRec(); if (!d.quest.includes(G.quest)) d.quest.push(G.quest);
-    const plan = questPlan();
-    if (plan.rounds.every(r => d.quest.includes(r.id)) && !d.questDone) {
-      d.questDone = 1; S.xp += 50; G.xpGain += 50; S.questCount = (S.questCount || 0) + 1;
-      unlock('quest1'); if (S.questCount >= 5) unlock('quest5'); if (d.ms < 25 * 60000) unlock('back');
-      questMsg = `<p><b>Tagesquest geschafft! +50 XP.</b>${d.ms < 25 * 60000 ? ' Und Zeit zurückgewonnen: Der Rest des Tages gehört dir.' : ''}</p>`;
-    }
-  }
+  if (G.quest && G.quest !== 'exam') { const q = markQuest(G.quest); G.xpGain += q.xp; questMsg = q.msg; }
   if (G.quest === 'exam') for (const e of P.upcomingExams(S, EXAMS)) { const pr = P.examPlan(S, PACKS, e).progress; if (pr.total && pr.done === pr.total) unlock('examready'); }
   save();
   const ach = G.newAch; const wasLevel = G.mode === 'level'; const back = G;
@@ -550,6 +547,17 @@ function endRound() {
   <p>${st === 3 ? 'Makellos. Keine einzige Unsauberkeit.' : st === 2 ? 'Starke Runde! Die Fehler hast du direkt nachgeholt.' : 'Geschafft! Was gewackelt hat, kommt in den nächsten Tagen gezielt wieder.'}</p>
   <div class="row">${back.quest === 'exam' ? `<button class="btn red" data-act="training">Zum Lernplan <small>Enter</small></button>` : back.quest ? `<button class="btn red" data-act="home">Zur Tagesquest <small>Enter</small></button>` : nx ? `<button class="btn red" data-act="lvl" data-p="${back.pid}" data-s="${nx.si}" data-l="${nx.li}">Weiter: ${esc(nx.level.name)} <small>Enter</small></button>` : `<button class="btn red" data-act="home">Start <small>Enter</small></button>`}${wasLevel ? `<button class="btn" data-act="lvl" data-p="${back.pid}" data-s="${back.si}" data-l="${back.li}">Nochmal</button><button class="btn" data-act="pack" data-p="${back.pid}">Kapitel</button>` : ''}</div></section>`);
   G = { mode: 'end' }; app.querySelector('.btn.red').focus();
+}
+// Runde der Tagesquest abhaken; ist alles geschafft, gibt es den Tagesbonus
+function markQuest(id) {
+  const d = dayRec(); if (!d.quest.includes(id)) d.quest.push(id);
+  const plan = questPlan();
+  if (plan.rounds.every(r => d.quest.includes(r.id)) && !d.questDone) {
+    d.questDone = 1; S.xp += 50; S.questCount = (S.questCount || 0) + 1;
+    unlock('quest1'); if (S.questCount >= 5) unlock('quest5'); if (d.ms < 25 * 60000) unlock('back');
+    return { xp: 50, msg: `<p><b>Tagesquest geschafft! +50 XP.</b>${d.ms < 25 * 60000 ? ' Und Zeit zurückgewonnen: Der Rest des Tages gehört dir.' : ''}</p>` };
+  }
+  return { xp: 0, msg: '' };
 }
 
 /* ================= Endboss ================= */
@@ -734,6 +742,7 @@ function parents(confirm) {
    <p class="mut">Prognose aus der besten Probe-Arbeit${bosses.length ? '' : ' (mit * geschätzt aus der Trefferquote, solange es noch keine Probe-Arbeit gab)'}. Fehlerarten: Methode ${cats['Methode'] || 0}, Flüchtigkeit ${cats['Flüchtigkeit'] || 0}.</p></section>
   ${focusEditor()}
   ${examsParents()}
+  ${VS.parentsPanel()}
   <section class="pn"><h3>Bericht für Claude</h3><p>Einmal pro Woche und vor jeder Arbeit: Datei erzeugen und im Claude-Projekt in den Chat ziehen.</p><div class="row"><button class="btn red" data-act="report_dl">Bericht für Claude erzeugen</button></div></section>
   <section class="pn"><h3>Könnensstand (schwächste zuerst)</h3>${rows.length ? `<div class="scroll"><table class="lst stack"><thead><tr><th>Thema</th><th>Richtig</th><th>Falsch</th><th>Quote</th><th>Stufe</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(name(r.id))}${r.k.mastered ? ' <span class="tag">gemeistert</span>' : r.p < 0.75 && r.k.w ? ' <b style="color:var(--red)">· üben</b>' : ''}</td><td>${r.k.r}</td><td>${r.k.w}</td><td><div class="mbar"><i style="width:${Math.round(r.p * 100)}%"></i></div>${Math.round(r.p * 100)} %</td><td>${r.k.tier}</td></tr>`).join('')}</tbody></table></div>` : '<p class="mut">Noch keine Daten.</p>'}</section>
   <section class="pn"><h3>Fehlerliste (neueste zuerst)</h3>${errs.length ? `<div class="scroll"><table class="lst stack"><thead><tr><th>Wann</th><th>Aufgabe</th><th>Antwort</th><th>Richtig</th><th>Art</th></tr></thead><tbody>${errs.map(e => `<tr><td>${new Date(e.d).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</td><td>${esc(e.q)}</td><td>${esc(e.a)}</td><td><b>${esc(e.c)}</b></td><td>${e.cat ? `<span class="tag ${e.cat === 'Methode' ? 'meth' : 'flue'}">${esc(e.cat)}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="mut">Noch keine Fehler notiert.</p>'}</section>
@@ -748,8 +757,10 @@ function parents(confirm) {
     const f = e.target.files[0]; if (!f) return;
     try { const s = importBackup(await f.text()); S = s; save(); toast('Spielstand wiederhergestellt.'); home(); } catch (err) { toast(err.message || 'Datei nicht lesbar.'); }
   });
+  VS.bindParents(rerenderParents);
   G = { mode: 'parents' };
 }
+function rerenderParents() { const y = window.scrollY; parents(); window.scrollTo(0, y); }
 export function buildReport(state = S) {
   const name = id => { const pk = packById(id.split('/')[0]); return pk ? pk.skillName(id.split('/')[1]) : id; };
   const since = Date.now() - 21 * 86400000;
@@ -766,6 +777,7 @@ export function buildReport(state = S) {
     arbeiten: P.allExams(state, EXAMS).filter(e => P.daysUntil(e.date) >= -60).map(e => ({ id: e.id, art: e.kind, fach: e.subject, datum: e.date, titel: e.title, pakete: e.packs, abschnitte: e.sections || null, note: state.grades?.[e.id] || null, quelle: e.src })),
     fokus: state.focus,
     raid: { siege: state.raid?.wins || 0, versuche: state.raid?.tries || 0, klassen: (state.raid?.party || []).map(h => h.cls) },
+    vokabeln: VS.report(state),
   };
 }
 
@@ -808,6 +820,7 @@ const ACT = {
   weak: d => { const ids = P.weakSkills(S, d.p ? [d.p] : null).slice(0, 4); if (!ids.length) return toast('Gerade keine Schwachstellen. Stark!'); startPlay('weak', buildFromSkills(ids, 8), { title: 'Schwachstellen-Training', attack: 'Konter' }); },
   quest: d => {
     const plan = questPlan(); const r = plan.rounds.find(x => x.id === d.id); if (!r) return home();
+    if (r.vok) return VS.acts.vquest(r);
     const attack = 'Spezialattacke';
     if (r.level) { const [pid, si, li] = r.level; const nx = P.nextLevel(S, packById(pid)); return nx ? openLevel(pid, nx.si, nx.li, r.id) : openLevel(pid, si, li, r.id); }
     if (r.examBoss) { const e = EX().find(x => x.id === r.examBoss); if (e && e.packs?.length) return openExamBoss(e, r.id); }
@@ -857,7 +870,7 @@ document.addEventListener('click', e => {
   if (b && !b.disabled) {
     const act = b.dataset.act;
     if (G && G.cur && !G.done && TV.interact(app, G.cur, G.st, act, b.dataset)) { resetCtrl(); return; }
-    const f = ACT[act]; if (f) { e.preventDefault(); f(b.dataset); }
+    const f = ACT[act]; if (f) { e.preventDefault(); f(b.dataset, b); }
     return;
   }
   const ln = e.target.closest('#line');
@@ -882,6 +895,7 @@ document.addEventListener('keydown', e => {
     }
     return;
   }
+  if (G.keys && e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA') { G.keys(e.key); return; }
   if (G.cur && !G.done && G.cur.kind === 'choice' && /^[1-9]$/.test(e.key) && e.target.tagName !== 'INPUT') {
     const i = +e.key - 1; if (i < G.cur.opts.length) { const b = app.querySelector(`.opt[data-i="${i}"]`); if (b && !b.classList.contains('no')) check(i); }
   }
@@ -900,8 +914,21 @@ if (store.getItem('lernwelt_test') === '1') window.__LW = {
   answerText: t => packById(t.pack).answerText(t),
   testPlay: specs => startPlay('quest', specs.map(([pid, g, sys, tier, key]) => mk(packById(pid), g, sys, tier, key)), { title: 'Prüflauf' }),
   unlockParents: () => { parentOK = true; },
-  training, RAID,
+  training, RAID, VS,
 };
+
+// Vokabeltraining: bekommt Zugriff auf Spielstand und Bausteine der App
+VS.init({
+  S: () => S, save, view, top, toast, burst, shake, esc, stars, mmss, unlock,
+  setG: o => { G = o; },
+  addTime: ms => { S.playMs += ms; dayRec().ms += ms; },
+  questDone: id => { const q = markQuest(id); return q.msg; },
+  rerenderParents,
+});
+Object.assign(ACT, VS.acts);
+// Die Vokabellisten werden im Hintergrund entschlüsselt; danach die Startseite auffrischen
+const vocabLoaded = VS.load().catch(() => null).then(() => { if (G && G.mode === 'home') home(); });
+if (store.getItem('lernwelt_test') === '1') window.__LW.vocabLoaded = vocabLoaded;
 
 function start() {
   if (!gateOpen()) return gate();

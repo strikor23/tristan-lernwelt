@@ -1,7 +1,7 @@
 // Prüfsystem: Alle Tests nacheinander. Veröffentlicht wird nur bei grün.
 // Aufruf: npm test   (oder: node tests/run-all.mjs --ohne-browser)
 import { spawnSync } from 'node:child_process';
-const files = ['generators', 'inputs', 'save'];
+const files = ['generators', 'inputs', 'save', 'vocab'];
 if (!process.argv.includes('--ohne-browser')) files.push('browser');
 let ok = true;
 for (const f of files) {
