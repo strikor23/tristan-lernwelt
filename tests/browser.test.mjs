@@ -341,6 +341,113 @@ try {
   T.ok(await noSideScroll(), 'Neon-Stadtplan: kein seitliches Scrollen auf schmalem Bildschirm');
   T.ok(bad.length === 0, 'Neon: alle Dateien laden ' + bad.slice(0, 5).join(' || '));
   await page.context().close();
+
+  // V) Vokabeltraining: verschlüsselte Liste, Schlüssel in der Eltern-Ecke, Runde mit allen Eingabearten,
+  //    Fehler-Ablauf, Papier-Probe, Probetest mit Kontroll-Blick, Bericht, Neuladen. Uhr fest: 3 Tage vor dem Test.
+  {
+    const { encryptJSON } = await import('../js/core/crypto.js');
+    const vraw = JSON.parse(readFileSync(new URL('./fixtures/vokabeln-browser.json', import.meta.url), 'utf8'));
+    const vblob = JSON.stringify(await encryptJSON(vraw, 'Demo-Schluessel-42', 5000));
+    const vp = await newPage(`localStorage.setItem('lernwelt_tuer', String(Date.now() + 400 * 86400000)); localStorage.setItem('lernwelt_test', '1'); if (!localStorage.getItem('lernwelt_v1')) localStorage.setItem('lernwelt_v1', ${JSON.stringify(fixture)});`);
+    await vp.route(/data\/vokabeln\/en-gl1\.enc\.json/, r => r.fulfill({ contentType: 'application/json', body: vblob }));
+    await vp.clock.setFixedTime(new Date('2026-12-08T15:00:00'));
+    await vp.goto(srv.url); await vp.waitForSelector('.hero h1'); await vp.evaluate(() => window.__LW.vocabLoaded);
+    T.ok(await vp.$('text=noch gesperrt'), 'Vokabeln: ohne Schlüssel gesperrt');
+    await vp.evaluate(() => window.__LW.unlockParents()); await vp.click('[data-act="parents"]');
+    await vp.fill('#vkey', 'falsch'); await vp.press('#vkey', 'Enter');
+    T.ok(await vp.waitForSelector('#toast >> text=passt nicht', { timeout: 10000 }).catch(() => null), 'Vokabeln: falscher Schlüssel wird abgelehnt');
+    await vp.fill('#vkey', 'Demo-Schluessel-42'); await vp.press('#vkey', 'Enter');
+    T.ok(await vp.waitForSelector('text=Gelernt bis', { timeout: 10000 }).catch(() => null), 'Vokabeln: richtiger Schlüssel schaltet frei');
+    await vp.click('[data-act="home"]');
+    T.ok(await vp.waitForSelector('.countdown.vok', { timeout: 3000 }).catch(() => null), 'Vokabeltest-Countdown auf der Startseite');
+    const qtxt = await vp.textContent('.quest');
+    T.ok(/Vokabeltest-Training/.test(qtxt) && /Vokabeln Englisch/.test(qtxt), 'Tagesquest enthält die Vokabelrunden');
+    await vp.click('.qr:has-text("Vokabeltest-Training") [data-act="quest"]');
+    const VR = () => vp.evaluate(() => { const r = window.__LW.VS._test.R; return r && r.cur ? { kind: r.cur.kind, rk: r.kind, ans: window.__LW.VS._test.answer(), n: r.m ? r.m.ws.length : 0, spot: r.spot ? r.spot.ans : null, q: r.queue.length } : null; });
+    const kinds = new Set(); let wrongDone = false, solved = 0;
+    for (let g = 0; g < 120; g++) {
+      if (await vp.$('text=Runde beendet')) break;
+      const r = await VR(); if (!r) break;
+      kinds.add(r.kind);
+      if (r.kind === 'intro') { await vp.keyboard.press('Enter'); continue; }
+      if (r.kind === 'match') { for (let i = 0; i < r.n; i++) { await vp.click(`.mi[data-i="${i}"]`); await vp.click(`.mc[data-j="${i}"]`); } continue; }
+      if (r.kind === 'spot') { await vp.keyboard.press(String(r.spot + 1)); T.ok(await vp.waitForSelector('.fb.ok', { timeout: 3000 }).catch(() => null), 'Fehlerjagd: richtige Schreibweise erkannt'); await vp.keyboard.press('Enter'); continue; }
+      if (!wrongDone) {
+        await vp.fill('#vin', 'xqzw'); await vp.keyboard.press('Enter');
+        T.ok(await vp.waitForSelector('.fb.tip', { timeout: 3000 }).catch(() => null), 'Vokabel falsch: erst ein Tipp');
+        await vp.fill('#vin', 'xqzw'); await vp.keyboard.press('Enter');
+        T.ok(await vp.waitForSelector('.fb.sol', { timeout: 3000 }).catch(() => null), 'Vokabel zweimal falsch: Lösung wird gezeigt');
+        T.ok((await VR()).q === r.q + 1, 'Vokabel kommt ein paar Wörter später nochmal');
+        await vp.fill('#vin', r.ans); await vp.keyboard.press('Enter');
+        T.ok(await vp.waitForSelector('.fb.ok >> text=abgeschrieben', { timeout: 3000 }).catch(() => null), 'Lösung abschreiben wird geprüft');
+        await vp.keyboard.press('Enter'); wrongDone = true; continue;
+      }
+      await vp.fill('#vin', r.ans);
+      if (solved % 2) await vp.keyboard.press('Enter'); else await vp.click('#chk');
+      const good = await vp.waitForSelector('.fb.ok', { timeout: 3000 }).catch(() => null);
+      T.ok(good, `Vokabel „${r.ans}“ (${r.rk}) über die Oberfläche nicht als richtig erkannt`);
+      solved++; await vp.keyboard.press('Enter');
+    }
+    T.ok(await vp.waitForSelector('text=Runde beendet', { timeout: 3000 }).catch(() => null), 'Vokabelrunde endet mit Ergebnis');
+    T.ok(kinds.has('intro') && kinds.has('match') && wrongDone && solved >= 4, `Vokabelrunde: neue Wörter, Zuordnen, Schreiben, Fehler-Ablauf (${[...kinds].join(', ')})`);
+    let vs = await vp.evaluate(() => ({ v: window.__LW.S.vocab['en-gl1'], quest: Object.values(window.__LW.S.days).some(d => d.quest.includes('vok-test-en-gl1')) }));
+    T.ok(vs.quest, 'Vokabelrunde wird in der Tagesquest abgehakt');
+    T.ok(Object.values(vs.v.w).filter(k => k.r > 0).length >= 4 && Object.values(vs.v.w).some(k => k.x > 0), 'Lernstand je Wort gespeichert (richtig und falsch)');
+    T.eq(vs.v.upto, 'p194', 'Stand „gelernt bis“ aus dem Inhaltsverzeichnis');
+    // Dauertraining: schon gelernte Wörter (bis S. 194) werden direkt abgefragt, ohne Einführung
+    await vp.click('[data-act="home"]');
+    const testBefore = await vp.evaluate(() => JSON.stringify(Object.fromEntries(Object.entries(window.__LW.S.vocab['en-gl1'].w).filter(([k]) => k.startsWith('p195')))));
+    await vp.click('.qr:has-text("Dauertraining") [data-act="quest"]');
+    let dsteps = 0, dfirst = 0, dintro = 0;
+    for (let g = 0; g < 60; g++) {
+      if (await vp.$('text=Runde beendet')) break;
+      const r = await VR(); if (!r) break;
+      if (r.kind === 'intro' || r.kind === 'match') { dintro++; await vp.keyboard.press('Enter'); continue; }
+      if (await vp.$('text=Erstabfrage')) dfirst++;
+      await vp.fill('#vin', r.ans); await vp.keyboard.press('Enter');
+      T.ok(await vp.waitForSelector('.fb.ok', { timeout: 3000 }).catch(() => null), `Dauertraining: „${r.ans}“ richtig erkannt`);
+      dsteps++; await vp.keyboard.press('Enter');
+    }
+    T.ok(await vp.waitForSelector('text=Runde beendet', { timeout: 3000 }).catch(() => null) && dintro === 0 && dsteps >= 5 && dfirst === dsteps, `Dauertraining: ${dsteps} Erstabfragen ohne Einführung`);
+    T.ok(await vp.evaluate(before => { const w = window.__LW.S.vocab['en-gl1'].w; return ['p184:dog', 'p184:cat', 'p184:to-play', 'p184:i', 'p194:monday'].every(id => w[id] && w[id].r === 1) && JSON.stringify(Object.fromEntries(Object.entries(w).filter(([k]) => k.startsWith('p195')))) === before; }, testBefore), 'Dauertraining fragt nur Wörter bis S. 194 ab (Buch-Reihenfolge), Testwörter bleiben im Testtraining');
+
+    // Tag vor dem Test: Papier-Probe und Probetest
+    await vp.clock.setFixedTime(new Date('2026-12-10T15:00:00'));
+    await vp.evaluate(() => window.__LW.home());
+    await vp.click('.countdown.vok [data-act="vhub"]');
+    await vp.click('li:has-text("Papier-Probe") [data-act="vtest"]');
+    const nPaper = await vp.locator('.vpaper li').count(); T.ok(nPaper === 6, `Papier-Probe mit allen Testwörtern (${nPaper})`);
+    await vp.click('[data-act="vpaperrev"]');
+    for (let i = 0; i < nPaper; i++) await vp.click(`[data-act="vpapermark"][data-i="${i}"][data-v="${i === 0 ? 0 : 1}"]`);
+    await vp.click('[data-act="vpaperdone"]');
+    T.ok(await vp.waitForSelector(`text=${nPaper - 1} von ${nPaper} richtig`, { timeout: 3000 }).catch(() => null), 'Papier-Probe: Selbstkontrolle wird gezählt');
+    await vp.click('[data-act="vhub"]');
+    await vp.click('li:has-text("Probetest") [data-act="vtest"]');
+    const pw2 = await vp.evaluate(() => window.__LW.VS._test.R.ws.map(w => w.en));
+    for (let i = 0; i < pw2.length; i++) await vp.fill(`.vprobe .inp[data-i="${i}"]`, i === 1 ? pw2[i].toUpperCase() + 'x' : pw2[i]);
+    await vp.click('[data-act="vprobectl"]');
+    T.ok(await vp.waitForSelector('.ctrl', { timeout: 3000 }).catch(() => null), 'Probetest: Kontroll-Blick vor dem Abgeben');
+    await vp.click('[data-act="vprobedone"]');
+    T.ok(await vp.waitForSelector('text=Noten-Prognose', { timeout: 3000 }).catch(() => null), 'Probetest zeigt Noten-Prognose');
+    vs = await vp.evaluate(() => window.__LW.S.vocab['en-gl1']);
+    T.ok(vs.probes.length === 1 && vs.probes[0].right === pw2.length - 1 && vs.probes[0].wrong.length === 1, 'Probetest: falsch ist falsch, Ergebnis gespeichert');
+    T.ok(await vp.$('[data-act="vprobeerr"]'), 'Probetest: Fehlerwörter direkt üben');
+    const vrep = await vp.evaluate(() => window.__LW.buildReport());
+    T.ok(vrep.vokabeln && vrep.vokabeln['en-gl1'] && vrep.vokabeln['en-gl1'].probetests.length === 1 && vrep.vokabeln['en-gl1'].schwer.length >= 1, 'Bericht für Claude enthält den Vokabel-Lernstand');
+    // Neu laden: Schlüssel und Lernstand bleiben
+    await vp.reload(); await vp.waitForSelector('.hero h1'); await vp.evaluate(() => window.__LW.vocabLoaded);
+    T.ok(await vp.evaluate(() => window.__LW.VS.ready()) && await vp.$('.countdown.vok'), 'Vokabeln nach Neuladen weiter freigeschaltet');
+    T.eq(await vp.evaluate(() => window.__LW.S.vocab['en-gl1'].probes.length), 1, 'Vokabel-Lernstand nach Neuladen erhalten');
+    // Eltern: eigenen Vokabeltest eintragen
+    await vp.evaluate(() => window.__LW.unlockParents()); await vp.click('[data-act="parents"]');
+    await vp.fill('#vtdate', '2026-12-18'); await vp.click('[data-act="vtsec"][data-s="p194"]'); await vp.click('[data-act="vtsave"]');
+    T.ok(await vp.evaluate(() => window.__LW.S.vocab['en-gl1'].tests.some(t => t.date === '2026-12-18' && t.secs[0] === 'p194')), 'Eltern-Ecke: Vokabeltest eintragen');
+    await vp.setViewportSize({ width: 390, height: 800 });
+    T.ok(await vp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'Eltern-Ecke mit Vokabeln: kein seitliches Scrollen');
+    await vp.evaluate(() => window.__LW.home()); await vp.click('.countdown.vok [data-act="vhub"]');
+    T.ok(await vp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'Vokabel-Übersicht: kein seitliches Scrollen auf schmalem Bildschirm');
+    await vp.context().close();
+  }
 } catch (e) { T.ok(false, 'Abbruch: ' + (e.stack || e).toString().split('\n').slice(0, 3).join(' | ')); }
 T.ok(errors.length === 0, 'keine Fehler in der Browser-Konsole: ' + errors.slice(0, 5).join(' || '));
 await browser.close(); srv.close();

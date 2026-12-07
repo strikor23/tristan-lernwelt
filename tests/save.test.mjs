@@ -37,6 +37,14 @@ T.eq(migrate({ v: 1, xp: 5000, profile: {} }).profile.rankFloor, 6, 'Migration: 
 // Ein Stand der Version 2 bleibt beim Laden unverändert
 const v2 = migrate(fix); v2.exams.push({ id: 'e1', kind: 'test', subject: 'mathe', date: '2026-12-10', title: 'Test', packs: ['mathe-groessen'], sections: { 'mathe-groessen': ['len'] } }); v2.focus['mathe-groessen'] = { sec: { wt: 'schwach' }, note: 'x' };
 const v2b = migrate(JSON.parse(JSON.stringify(v2))); T.ok(v2b.exams.length === 1 && v2b.focus['mathe-groessen'].sec.wt === 'schwach' && v2b.profile.rankFloor === 3, 'Stand Version 2: Laden verändert nichts');
+// Migration 2 → 3: Vokabeltraining bekommt einen eigenen Bereich, alles andere bleibt
+const v2raw = JSON.parse(JSON.stringify(v2b)); v2raw.v = 2; delete v2raw.vocab;
+const v3 = migrate(v2raw);
+T.ok(v3.v === VERSION && v3.vocab && typeof v3.vocab === 'object' && !Array.isArray(v3.vocab), 'Migration 2→3: Vokabelbereich angelegt');
+T.ok(v3.xp === 1234 && v3.exams.length === 1 && v3.profile.rankFloor === 3 && v3.packs['mathe-groessen'].lv['0-0'].stars === 3, 'Migration 2→3: nichts geht verloren');
+v3.vocab['en-gl1'] = { w: { 'p184:dog': { r: 2, x: 1, ok: true, od: ['2026-12-06', '2026-12-07'] } }, upto: 'p194', tests: [], conf: {}, probes: [] };
+T.eq(migrate(JSON.parse(JSON.stringify(v3))).vocab['en-gl1'].w['p184:dog'].r, 2, 'Stand Version 3: Vokabel-Lernstand bleibt beim Laden erhalten');
+T.ok(typeof migrate({ v: 2, xp: 1, profile: {}, vocab: [] }).vocab === 'object' && !Array.isArray(migrate({ v: 2, xp: 1, profile: {}, vocab: [] }).vocab), 'Migration 2→3: kaputter Vokabelbereich wird ersetzt');
 // Felder, die es in alten Ständen noch nicht gab, werden ergänzt
 const partial = { v: 1, xp: 5, profile: { name: 'Tristan' } }; s = migrate(partial);
 T.ok(s.xp === 5 && s.profile.setting === '' && s.skills && s.packs && Array.isArray(s.err), 'fehlende Felder werden ergänzt');

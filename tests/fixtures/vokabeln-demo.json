@@ -1,0 +1,28 @@
+{
+  "id": "demo", "lang": "en", "subject": "englisch", "title": "Demo-Liste (nur für Tests)",
+  "sections": [
+    { "id": "d1", "name": "Teil 1", "pages": "1" },
+    { "id": "d2", "name": "Teil 2", "pages": "2" },
+    { "id": "d3", "name": "Teil 3", "pages": "3" }
+  ],
+  "words": [
+    { "en": "dog", "de": "Hund", "type": "noun", "sec": "d1", "ex": "My ___ likes bones." },
+    { "en": "cat", "de": "Katze", "type": "noun", "sec": "d1" },
+    { "en": "to play", "de": "spielen", "type": "verb", "sec": "d1", "ex": "We ___ football.", "exAns": "play" },
+    { "en": "I", "de": "ich", "type": "other", "sec": "d1" },
+    { "en": "Monday", "de": "Montag", "type": "noun", "sec": "d1" },
+    { "en": "small", "de": "klein", "type": "adj", "sec": "d2" },
+    { "en": "little", "de": "klein", "type": "adj", "sec": "d2" },
+    { "en": "I'm fine.", "de": "Mir geht's gut.", "type": "phrase", "sec": "d2" },
+    { "en": "colour", "alt": ["color"], "de": "Farbe", "type": "noun", "sec": "d2" },
+    { "en": "to listen (to)", "de": "zuhören; hören (auf)", "type": "verb", "sec": "d2" },
+    { "en": "end", "de": "Ende", "type": "noun", "sec": "d3" },
+    { "en": "ending", "de": "Ende; Schluss", "type": "noun", "sec": "d3" },
+    { "en": "reading", "de": "Lesen", "type": "noun", "sec": "d3" },
+    { "en": "to read", "de": "lesen", "type": "verb", "sec": "d3" },
+    { "en": "beautiful", "de": "schön", "type": "adj", "sec": "d3" },
+    { "en": "trousers", "de": "Hose", "type": "noun", "sec": "d3" },
+    { "en": "Mrs", "de": "Frau (Anrede)", "type": "noun", "sec": "d3" },
+    { "en": "TV", "de": "Fernseher", "type": "noun", "sec": "d3" }
+  ]
+}
