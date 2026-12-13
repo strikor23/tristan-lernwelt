@@ -13,7 +13,7 @@ let pw; try { pw = require('playwright'); } catch { pw = require(require.resolve
 const root = fileURLToPath(new URL('..', import.meta.url));
 const T = suite('Klick-Test im Browser');
 const fixture = readFileSync(new URL('./fixtures/spielstand-v1.json', import.meta.url), 'utf8');
-const typed = (p, k) => { const n = fieldText(p).match(/^[−\d   ,]+/)[0].trim(); return k % 3 === 1 ? n.replace(/[   ]/g, '') : k % 3 === 2 && p.suf && /^[a-z€]+$/i.test(p.suf) ? n + ' ' + p.suf : n; };
+const typed = (p, k) => { if (p.acc) return k % 3 === 2 ? p.acc[0].toUpperCase() : p.acc[k % p.acc.length]; const n = fieldText(p).match(/^[−\d   ,]+/)[0].trim(); return k % 3 === 1 ? n.replace(/[   ]/g, '') : k % 3 === 2 && p.suf && /^[a-z€]+$/i.test(p.suf) ? n + ' ' + p.suf : n; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 const srv = await serve(root);
@@ -220,7 +220,7 @@ try {
   T.ok(ex.length === 1 && ex[0].kind === 'test' && ex[0].date === inSix && ex[0].sections['mathe-groessen'].join() === 'len,wt,time', 'Test ist mit Datum und Themen gespeichert');
   T.ok(/Mathe-Test/.test(ex[0].title), 'Name wird vorgeschlagen: ' + ex[0].title);
   T.ok(await page.$('.exam .todo li [data-act="examgo"]'), 'Lernplan zeigt, was heute dran ist');
-  T.ok(/Festigen/.test(await page.textContent('.exam')), 'Phase passt zur Restzeit (6 Tage: Festigen)');
+  T.ok(/Festigen/.test(await page.locator('.exam', { hasText: 'Mathe-Test' }).first().textContent()), 'Phase passt zur Restzeit (6 Tage: Festigen)');
   await page.evaluate(() => window.__LW.home());
   T.ok(await page.$('.countdown [data-act="training"]'), 'Startseite zeigt Countdown mit Lernplan');
   await page.click('.countdown [data-act="training"]');
@@ -447,6 +447,61 @@ try {
     await vp.evaluate(() => window.__LW.home()); await vp.click('.countdown.vok [data-act="vhub"]');
     T.ok(await vp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'Vokabel-Übersicht: kein seitliches Scrollen auf schmalem Bildschirm');
     await vp.context().close();
+  }
+
+  // W) Latein am Tag vor dem Test: Turbo-Tagesquest, Vokabeln ohne Längenstriche, Lernform, Bedeutung erkennen, Turbo-Lektion
+  {
+    const { encryptJSON } = await import('../js/core/crypto.js');
+    const { plain } = await import('../js/vocab/engine.js');
+    const enb = JSON.stringify(await encryptJSON(JSON.parse(readFileSync(new URL('./fixtures/vokabeln-browser.json', import.meta.url), 'utf8')), 'Demo-Schluessel-42', 5000));
+    const lab = JSON.stringify(await encryptJSON(JSON.parse(readFileSync(new URL('./fixtures/vokabeln-latein-demo.json', import.meta.url), 'utf8')), 'Demo-Schluessel-42', 5000));
+    const lp = await newPage(`localStorage.setItem('lernwelt_tuer', String(Date.now() + 400 * 86400000)); localStorage.setItem('lernwelt_test', '1'); if (!localStorage.getItem('lernwelt_v1')) localStorage.setItem('lernwelt_v1', ${JSON.stringify(fixture)});`);
+    await lp.route(/data\/vokabeln\/en-gl1\.enc\.json/, r => r.fulfill({ contentType: 'application/json', body: enb }));
+    await lp.route(/data\/vokabeln\/la-cursus\.enc\.json/, r => r.fulfill({ contentType: 'application/json', body: lab }));
+    await lp.clock.setFixedTime(new Date('2026-12-13T10:00:00'));
+    await lp.goto(srv.url); await lp.waitForSelector('.hero h1'); await lp.evaluate(() => window.__LW.vocabLoaded);
+    await lp.evaluate(() => window.__LW.unlockParents()); await lp.click('[data-act="parents"]');
+    await lp.fill('#vkey', 'Demo-Schluessel-42'); await lp.press('#vkey', 'Enter');
+    await lp.waitForSelector('text=Gelernt bis', { timeout: 10000 });
+    await lp.click('[data-act="home"]');
+    const q = await lp.textContent('.quest');
+    T.ok(/Latein-Test Lektion 1–2/.test(q) && /Turbo-Lektion 1 von 5/.test(q) && /Probe-Arbeit/.test(q) && !/Vokabeln Latein \(Dauertraining\)/.test(q), 'Latein morgen: Tagesquest mit Vokabeltest-Training, 5 Turbo-Lektionen und Generalprobe');
+    T.ok(/Morgen/.test(await lp.textContent('.countdown')), 'Countdown zeigt den Latein-Test morgen');
+    await lp.click('.qr:has-text("Latein-Test Lektion") [data-act="quest"]');
+    const VR = () => lp.evaluate(() => { const r = window.__LW.VS._test.R; return r && r.cur ? { kind: r.cur.kind, ans: window.__LW.VS._test.answer(), mean: window.__LW.VS._test.mean() } : null; });
+    let n = 0, short = false;
+    for (let g = 0; g < 40; g++) {
+      if (await lp.$('text=Runde beendet')) break;
+      const r = await VR(); if (!r) break;
+      T.eq(r.kind, 'type', 'Latein-Test morgen: Wörter werden direkt abgefragt');
+      let a = plain(r.ans); if (!short && /, /.test(a)) { a = a.split(', ')[0]; short = true; }
+      await lp.fill('#vin', a); await lp.keyboard.press('Enter');
+      T.ok(await lp.waitForSelector('.fb.ok', { timeout: 3000 }).catch(() => null), `Latein „${a}“ ohne Längenstriche richtig`);
+      if (a !== plain(r.ans)) T.ok(await lp.$('.fb.ok >> text=Lernform'), 'nur Infinitiv: Hinweis auf die Lernform');
+      n++; await lp.keyboard.press('Enter');
+    }
+    T.ok(n === 9 && short, `Latein-Test: alle ${n} Wörter abgefragt`);
+    // Turbo-Lektion aus der Tagesquest
+    await lp.click('[data-act="home"]'); await lp.click('.qr:has-text("Turbo-Lektion 1 von 5") [data-act="quest"]');
+    T.ok(/Tor der Rufer/.test(await lp.textContent('.story')), 'Turbo-Lektion 1 öffnet das erste Latein-Level');
+    await lp.keyboard.press('Enter');
+    const tl = await playUntilEnd(lp, {});
+    T.ok(tl.n >= 7 && tl.examples >= 1, `Turbo-Lektion gespielt (${tl.n} Aufgaben, ${tl.examples} Lösungsbeispiele)`);
+    T.ok(await lp.evaluate(() => Object.values(window.__LW.S.days).some(d => d.quest.includes('turbo0')) && window.__LW.S.packs['latein-konjugation'].lv['0-0'].done), 'Turbo-Lektion abgehakt und Level geschafft');
+    // Am nächsten Tag: Dauertraining mischt Schreiben und Bedeutung erkennen
+    await lp.clock.setFixedTime(new Date('2026-12-15T15:00:00')); await lp.evaluate(() => window.__LW.home());
+    await lp.click('.acts [data-act="vhub"]'); await lp.evaluate(() => window.__LW.VS.acts.vhub({ p: 'la-cursus' })); await lp.click('[data-act="vdaily"]');
+    let means = 0;
+    for (let g = 0; g < 40; g++) {
+      if (await lp.$('text=Runde beendet')) break;
+      const r = await VR(); if (!r) break;
+      if (r.kind === 'mean') { await lp.keyboard.press(String(r.mean + 1)); T.ok(await lp.waitForSelector('.fb.ok', { timeout: 3000 }).catch(() => null), 'Bedeutung erkennen: richtig'); means++; await lp.keyboard.press('Enter'); continue; }
+      await lp.fill('#vin', plain(r.ans)); await lp.keyboard.press('Enter'); await lp.waitForSelector('.fb.ok', { timeout: 3000 }); await lp.keyboard.press('Enter');
+    }
+    T.ok(await lp.$('text=Runde beendet'), 'Latein-Dauertraining endet');
+    T.ok(!(await lp.evaluate(() => document.body.innerHTML.includes('vsaycur'))), 'Latein: kein Vorlese-Knopf');
+    T.ok(means >= 1, `Latein: Bedeutung erkennen kam vor (${means}×)`);
+    await lp.context().close();
   }
 } catch (e) { T.ok(false, 'Abbruch: ' + (e.stack || e).toString().split('\n').slice(0, 3).join(' | ')); }
 T.ok(errors.length === 0, 'keine Fehler in der Browser-Konsole: ' + errors.slice(0, 5).join(' || '));

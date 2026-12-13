@@ -81,6 +81,33 @@ const tr = V.testRound(S, p, test, { now: t0, rnd: mulberry(1) });
 T.ok(tr.filter(x => x.w).every(x => x.w.sec === 'd3'), 'Testtraining nur mit Wörtern des Tests');
 T.ok(tr.some(x => x.kind === 'intro'), 'Testtraining führt neue Wörter ein');
 
+// 4b. Latein: Längenstriche egal, Lernform, Erkennen statt Hördiktat, schon gelernte Testwörter direkt abfragen
+{
+  const lp = V.prepPack(JSON.parse(readFileSync(new URL('./fixtures/vokabeln-latein-demo.json', import.meta.url))));
+  const L = (en, a) => V.check(lp, lp.words.find(w => w.en === en), a);
+  T.ok(L('clāmāre, clāmō', 'clamare, clamo').ok && L('clāmāre, clāmō', 'clāmāre, clāmō').ok && L('clāmāre, clāmō', 'Clamare clamo').ok && L('clāmāre, clāmō', 'clamare, clamo').exact, 'Latein: mit/ohne Längenstriche, Komma egal');
+  T.ok(L('clāmāre, clāmō', 'clamare').ok && L('clāmāre, clāmō', 'clamare').short && !L('clāmāre, clāmō', 'clamo').ok, 'Latein: Infinitiv allein gilt mit Hinweis, 1. Person allein nicht');
+  T.ok(!L('clāmāre, clāmō', 'clammare').ok && L('clāmāre, clāmō', 'clammare').nearMiss && !L('exspectāre, exspectō', 'expectare').ok, 'Latein: Rechtschreibfehler zählen (exspectare mit s)');
+  T.ok(L('esse, sum', 'esse').ok && L('esse, sum', 'esse, sum').ok, 'esse mit Lernform');
+  T.ok(L('(nōn) placet', 'placet').ok && L('(nōn) placet', 'non placet').ok, 'Klammer optional');
+  T.ok(L('salvē!/salvēte!', 'salve').ok && L('salvē!/salvēte!', 'salvete').ok && L('salvē!/salvēte!', 'salve!/salvete!').ok, 'salvē/salvēte');
+  T.ok(L('ubī?', 'ubi').ok && L('amīcus', 'Amicus').ok && !L('et', 'etiam').ok && L('et', 'etiam').confused, 'Fragezeichen, groß/klein, Verwechslung et/etiam');
+  T.eq(allForms(lp), 0, 'Latein-Demo: alle Formen erkannt');
+  const lt = { id: 'lt', pack: 'lademo', date: '2026-12-14', secs: ['l1', 'l2'], known: true };
+  const S3 = blank(); V.vstate(S3, 'lademo').upto = 'l2';
+  for (let s = 0; s < 10; s++) {
+    const r = V.testRound(S3, lp, lt, { now: t0, newMax: 16, rnd: mulberry(s) });
+    T.ok(r.length === lp.words.length && r.every(x => x.kind === 'type'), 'Latein-Test (schon gelernt): alle Wörter direkt abfragen, ohne Einführung');
+    const d = V.dailyRound(S3, lp, { now: t0, rnd: mulberry(s), voice: true });
+    T.ok(d.every(x => ['type', 'mean'].includes(x.kind)), 'Latein: nur Schreiben und Bedeutung erkennen, kein Hördiktat');
+  }
+  for (const w of lp.words) V.record(S3, 'lademo', w.id, { ok: true, now: t0 });
+  const kinds = new Set(); for (let s = 0; s < 30; s++) for (const x of V.dailyRound(S3, lp, { now: t0 + 9 * day, rnd: mulberry(s), voice: true })) kinds.add(x.kind);
+  T.ok(kinds.has('mean') && kinds.has('type') && !kinds.has('listen') && !kinds.has('cloze') && !kinds.has('spot'), 'Latein: Wiederholung mischt Schreiben und Erkennen');
+  const plL = V.testPlan(blank(), lp, lt, new Date(2026, 11, 13, 10).getTime());
+  T.ok(/einmal abfragen/.test(plL.items[0].label) && plL.items.some(i => i.type === 'probe'), 'Latein-Test morgen: erst alle abfragen, dann Probetest');
+}
+
 // 5. Testplan rückwärts vom Termin
 const at = dd => new Date(2026, 11, 11 - dd, 15).getTime();
 let pl = V.testPlan(S, p, test, at(4)); T.ok(pl.items[0].type === 'round' && pl.items[0].newMax > 0, '4 Tage vorher: neue Wörter lernen');
@@ -111,7 +138,8 @@ for (const meta of VOCAB_PACKS) {
   T.eq(allForms(rp), 0, `${meta.id}: jede Schreibweise wird als richtig erkannt`);
   T.eq(new Set(rp.words.map(w => w.id)).size, rp.words.length, `${meta.id}: ids eindeutig`);
   T.ok(rp.sections.some(s => s.id === meta.upto), `${meta.id}: Stand „${meta.upto}“ existiert`);
-  T.ok(rp.words.every(w => w.si >= 0 && w.de && w.en), `${meta.id}: jedes Wort hat Abschnitt, Deutsch, Englisch`);
+  T.ok(rp.words.every(w => w.si >= 0 && w.de && w.en), `${meta.id}: jedes Wort hat Abschnitt, Deutsch, Fremdsprache`);
+  T.eq(rp.lang, meta.lang, `${meta.id}: Sprache passt`);
   for (const t of VOCAB_TESTS.filter(t => t.pack === meta.id)) T.ok(t.secs.every(s => rp.sections.some(x => x.id === s)) && V.testWords(rp, t).length > 0, `${t.title}: Seiten existieren und haben Wörter`);
   // Synonyme sind wirklich gleichbedeutend, Lückensätze haben genau eine Lücke
   // (Sätze mit zwei Lücken wie „from ... to“ werden nicht als Lückensatz abgefragt, sondern normal geschrieben)

@@ -79,7 +79,10 @@ function onboarding(step = 1, pickId) {
 /* ================= Startseite ================= */
 function questPlan() {
   const d = dayRec();
-  if (!d.plan) { d.plan = P.buildQuest(S, PACKS, EX()); d.plan.exam = d.plan.exam && { date: d.plan.exam.date, title: d.plan.exam.title, packs: d.plan.exam.packs }; save(); }
+  // Neuer Stoff (Paket oder Termin) seit dem Erstellen der Tagesquest: neu planen, Erledigtes bleibt abgehakt
+  const cv = PACKS.map(p => p.id).join() + '|' + EX().map(e => e.id).join();
+  if (d.plan && d.plan.cv !== cv) d.plan = null;
+  if (!d.plan) { d.plan = P.buildQuest(S, PACKS, EX()); d.plan.cv = cv; d.plan.exam = d.plan.exam && { date: d.plan.exam.date, title: d.plan.exam.title, packs: d.plan.exam.packs }; save(); }
   // Vokabeln kommen zuerst (Tagesroutine: erst Englisch/Latein auffrischen, dann der Rest). Sie laden erst nach dem Entschlüsseln.
   if (VS.ready() && !d.plan.vok) { const vr = VS.questRounds(); d.plan.vok = 1; if (vr.length) { d.plan.rounds = vr.concat(d.plan.rounds); d.plan.minutes = (d.plan.minutes || 0) + vr.length * 7; } save(); }
   return d.plan;
@@ -255,7 +258,7 @@ function sheet(pid) { const p = packById(pid); view(top('Wissens-Schriftrolle: '
 /* ================= Aufgaben bauen ================= */
 function mk(pack, g, sys, tier, key) {
   try { const t = pack.make(g, sys, tier, key); t.pack = pack.id; return t; }
-  catch (e) { console.error('Generator-Fehler', g, sys, tier, e); const t = pack.make('conv', 'len', 1); t.pack = pack.id; return t; }
+  catch (e) { console.error('Generator-Fehler', g, sys, tier, e); const e0 = pack.sections[0].lv[0].mix[0]; const t = pack.make(e0[0], e0[1], 1); t.pack = pack.id; return t; }
 }
 function buildFromMix(pack, mix, n, boostWeak) {
   const wk = new Set(P.weakSkills(S, [pack.id]));
@@ -280,6 +283,7 @@ function careTasks(packIds, n) {
   const out = [];
   for (let i = 0; i < n; i++) {
     const pack = packById(rpick(packIds));
+    if (pack.care) { const [g, sys, tier] = pack.care(); out.push(mk(pack, g, sys, tier)); continue; }
     const sys = rpick(['len', 'wt', 'time', 'eur']);
     const g = rpick(['err', 'markline', 'tf', 'odd', 'err', 'markline']);
     out.push(mk(pack, g, g === 'tf' ? 'mix' : sys, 2));
@@ -411,7 +415,7 @@ function check(choiceIdx) {
   // Kontroll-Blick vor dem Abgeben (Endboss)
   if (boss && !G.ctrl) {
     G.ctrl = true;
-    document.getElementById('ctrl').innerHTML = `<div class="ctrl"><h3>Kontroll-Blick</h3><ul><li>Frage nochmal gelesen? Was ist gesucht?</li><li>Einheit und Komma richtig?</li><li>Passt das Ergebnis ungefähr (Überschlag)?</li></ul><div class="row"><button class="btn red" data-act="check">Ja, abgeben <small>Enter</small></button></div></div>`;
+    document.getElementById('ctrl').innerHTML = `<div class="ctrl"><h3>Kontroll-Blick</h3><ul>${(packById(t.pack)?.ctrl || ['Frage nochmal gelesen? Was ist gesucht?', 'Einheit und Komma richtig?', 'Passt das Ergebnis ungefähr (Überschlag)?']).map(x => `<li>${esc(x)}</li>`).join('')}</ul><div class="row"><button class="btn red" data-act="check">Ja, abgeben <small>Enter</small></button></div></div>`;
     app.querySelector('#ctrl .btn').focus({ preventScroll: true }); return;
   }
   TV.showMarks(app, t, G.st, r);
@@ -852,12 +856,13 @@ const ACT = {
     const plan = questPlan(); const r = plan.rounds.find(x => x.id === d.id); if (!r) return home();
     if (r.vok) return VS.acts.vquest(r);
     const attack = 'Spezialattacke';
+    if (r.level && r.exact) { const [pid, si, li] = r.level; if (packById(pid)) return openLevel(pid, si, li, r.id); }
     if (r.level) { const [pid, si, li] = r.level; const nx = P.nextLevel(S, packById(pid)); return nx ? openLevel(pid, nx.si, nx.li, r.id) : openLevel(pid, si, li, r.id); }
     if (r.examBoss) { const e = EX().find(x => x.id === r.examBoss); if (e && e.packs?.length) return openExamBoss(e, r.id); }
     if (r.boss) return openBoss(r.boss, r.id);
     let tasks;
     if (r.skills) { const live = r.id === 'weak' ? P.weakSkills(S) : r.skills; tasks = buildFromSkills(live.length ? live : r.skills, r.n); }
-    else if (r.care) tasks = careTasks(PACKS.map(p => p.id), r.n);
+    else if (r.care) tasks = careTasks((r.packs || PACKS.map(p => p.id)).filter(packById), r.n);
     else tasks = examTasks(r.examMix, r.n, r.secs);
     startPlay(r.id === 'weak' ? 'weak' : 'quest', tasks, { title: r.name, attack, quest: r.id });
   },

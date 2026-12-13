@@ -98,6 +98,7 @@ export function questRounds() {
       const pl = V.testPlan(S(), p, t);
       if (pl.items.length) out.push({ id: 'vok-test-' + p.id, name: 'Vokabeltest-Training', desc: `${t.title}: ${pl.items[0].label}`, vok: { pack: p.id, test: t.id || t.date, k: 0 } });
     }
+    if (t && V.daysUntil(t.date) <= 1 && t.known) continue;   // Test morgen: die Testvorbereitung fragt genau diese Wörter ab
     if (V.activeWords(p, v).length) out.push({ id: 'vok-' + p.id, name: 'Vokabeln ' + langName(p) + ' (Dauertraining)', desc: unasked ? `${reps ? reps + ' Wiederholungen und ' : ''}${Math.min(unasked, size.firstMax)} alte Wörter, die die App noch nie abgefragt hat (noch ${unasked} offen).` : due ? `${Math.min(due, size.n)} Wörter sind heute dran, bunt gemischt.` : 'Kurze Runde zum Wachhalten.', vok: { pack: p.id } });
   }
   return out;
@@ -105,6 +106,13 @@ export function questRounds() {
 // Dauertraining: in Testwochen kürzer, damit die Zeit in die Testvorbereitung geht
 function dailySize(p) { const t = nextTest(p.id); return t && V.daysUntil(t.date) <= 4 ? { n: 10, firstMax: 5 } : { n: 16, firstMax: 10 }; }
 const langName = p => p.lang === 'en' ? 'Englisch' : p.lang === 'la' ? 'Latein' : p.title;
+// Sprachabhängige Texte. Latein: keine Sprachausgabe, Längenstriche zählen nicht, Verben mit Lernform.
+const LG = p => p && p.lang === 'la'
+  ? { adj: 'lateinische', word: 'ein lateinisches Wort', ctrl: ['Jedes Wort nochmal Buchstabe für Buchstabe lesen: Doppelbuchstaben (exspectāre, appropinquāre)? Vertauschte Buchstaben?', 'Verben mit Lernform: Infinitiv und 1. Person (clāmāre, clāmō).', 'Längenstriche musst du nicht schreiben.'] }
+  : { adj: 'englischen', word: 'ein englisches Wort', ctrl: ['Jedes Wort nochmal Buchstabe für Buchstabe lesen: Doppelbuchstaben? Vertauschte Buchstaben?', '<b>I</b> und Namen groß? Apostroph richtig (I\'m, can\'t)?', 'Verben mit <b>to</b>? Mehrzahl-Wörter mit <b>s</b> (trousers, jeans)?'] };
+const canSay = p => !p || p.lang !== 'la';
+// Für Tipps und Buchstabenvergleich: ohne Längenstriche (die tippt man nicht)
+const pl = s => (R && R.p && R.p.lang === 'la' ? V.plain(s) : s);
 export function homePanel() {
   const st = Object.values(STATE);
   if (!VOCAB_PACKS.length) return '';
@@ -141,7 +149,7 @@ export function hub(pid) {
     <div class="vbar small" role="img" aria-label="Alle gelernten Wörter: ${cnt.sicher} sicher"><i class="s" style="width:${act.length ? Math.round(cnt.sicher / act.length * 100) : 0}%"></i><i class="l" style="width:${act.length ? Math.round(cnt.lernt / act.length * 100) : 0}%"></i><i class="w" style="width:${act.length ? Math.round(cnt.wackelt / act.length * 100) : 0}%"></i></div>
     <p class="mut"><i class="lg s"></i> ${cnt.sicher} sicher · <i class="lg l"></i> ${cnt.lernt} am Lernen · <i class="lg w"></i> ${cnt.wackelt} wackeln${cnt.neu ? ' · <i class="lg n"></i> ' + cnt.neu + ' noch nicht abgefragt' : ''}</p>
     <div class="row"><button class="btn${t ? '' : ' red'}" data-act="vdaily" data-p="${p.id}">Training starten</button>${shaky.length ? `<button class="btn" data-act="verr" data-p="${p.id}">Fehlerwörter (${shaky.length})</button>` : ''}</div></section>
-    <section class="pn"><h3>Wortliste</h3><p class="mut">Zum Nachschlagen. Gelernt wird aber beim Abrufen, nicht beim Lesen.</p>${p.sections.map(sc => { const ws = p.words.filter(w => w.sec === sc.id); const sure = ws.filter(w => V.isSure(v.w[w.id])).length; return `<details><summary>${esc(sc.name)} · S. ${esc(sc.pages)} <span class="mut">(${sure}/${ws.length} sicher)</span></summary><table class="lst vlist"><tbody>${ws.map(w => `<tr><td><button class="linkbtn" data-act="vsay" data-w="${esc(w.id)}" data-p="${p.id}" aria-label="${esc(w.en)} anhören">🔊</button> <b>${esc(w.en)}</b></td><td>${esc(w.de)}</td><td>${mark(v.w[w.id])}</td></tr>`).join('')}</tbody></table></details>`; }).join('')}</section>`);
+    <section class="pn"><h3>Wortliste</h3><p class="mut">Zum Nachschlagen. Gelernt wird aber beim Abrufen, nicht beim Lesen.</p>${p.sections.map(sc => { const ws = p.words.filter(w => w.sec === sc.id); const sure = ws.filter(w => V.isSure(v.w[w.id])).length; return `<details><summary>${esc(sc.name)} · S. ${esc(sc.pages)} <span class="mut">(${sure}/${ws.length} sicher)</span></summary><table class="lst vlist"><tbody>${ws.map(w => `<tr><td>${canSay(p) ? `<button class="linkbtn" data-act="vsay" data-w="${esc(w.id)}" data-p="${p.id}" aria-label="${esc(w.en)} anhören">🔊</button> ` : ''}<b>${esc(w.en)}</b>${w.note ? ` <span class="mut">${esc(w.note)}</span>` : ''}</td><td>${esc(w.de)}</td><td>${mark(v.w[w.id])}</td></tr>`).join('')}</tbody></table></details>`; }).join('')}</section>`);
   X.setG({ mode: 'vhub' });
 }
 const mark = k => { const s = V.status(k); return s === 'sicher' ? '<span class="tag ok">✓ sicher</span>' : s === 'wackelt' ? '<span class="tag flue">✗ wackelt</span>' : s === 'lernt' ? '<span class="tag">lernt</span>' : '<span class="mut">neu</span>'; };
@@ -154,7 +162,7 @@ function locked() {
 /* ================= Runde ================= */
 function startRound(p, steps, meta) {
   if (!steps.length) { X.toast('Gerade nichts zu üben. Stark!'); return hub(p.id); }
-  R = Object.assign({ p, queue: steps.slice(), total: steps.filter(s => s.w && s.kind !== 'intro').length, t0: Date.now(), combo: 0, maxCombo: 0, firstRight: 0, asked: 0, xp: 0, wrong: new Map(), retries: new Map(), sureBefore: new Set(p.words.filter(w => V.isSure(V.vstate(S(), p.id).w[w.id])).map(w => w.id)), voice: hasVoice() }, meta);
+  R = Object.assign({ p, queue: steps.slice(), total: steps.filter(s => s.w && s.kind !== 'intro').length, t0: Date.now(), combo: 0, maxCombo: 0, firstRight: 0, asked: 0, xp: 0, wrong: new Map(), retries: new Map(), sureBefore: new Set(p.words.filter(w => V.isSure(V.vstate(S(), p.id).w[w.id])).map(w => w.id)), voice: canSay(p) && hasVoice() }, meta);
   next();
 }
 function next() {
@@ -164,6 +172,7 @@ function next() {
   if (s.kind === 'intro') return showIntro(s.w);
   if (s.kind === 'match') return showMatch(s.ws);
   if (s.kind === 'spot') return showSpot(s.w);
+  if (s.kind === 'mean') return showMean(s.w);
   showType(s.w, s.kind);
 }
 function hud() {
@@ -177,7 +186,7 @@ function typeBadge(w) { return w.type === 'verb' ? 'Verb' : w.type === 'phrase' 
 function showIntro(w) {
   V.introduce(S(), R.p.id, w.id); X.save();
   const ex = w.ex && (w.ex.match(/___/g) || []).length === 1 ? esc(w.ex).replace('___', `<b>${esc(gapText(w))}</b>`) : '';
-  X.view(hud() + `<article class="pn task vintro"><p class="who">Neues Wort</p><p class="ven">${esc(w.en)} <button class="btn" data-act="vsaycur" aria-label="Anhören">🔊</button></p><p class="vde">${deLine(w)}</p>${ex ? `<p class="stxt">${ex}</p>` : ''}${w.note ? `<p class="mut">! ${esc(w.note)}</p>` : ''}<p class="mut">Präg dir die Schreibweise ein. Gleich schreibst du es selbst.</p><div class="row"><button class="btn blk" data-act="vnext">Gemerkt <small>Enter</small></button></div></article>`);
+  X.view(hud() + `<article class="pn task vintro"><p class="who">Neues Wort</p><p class="ven">${esc(w.en)}${R.voice ? ' <button class="btn" data-act="vsaycur" aria-label="Anhören">🔊</button>' : ''}</p><p class="vde">${deLine(w)}</p>${ex ? `<p class="stxt">${ex}</p>` : ''}${w.note ? `<p class="mut">! ${esc(w.note)}</p>` : ''}<p class="mut">Präg dir die Schreibweise ein. Gleich schreibst du es selbst.</p><div class="row"><button class="btn blk" data-act="vnext">Gemerkt <small>Enter</small></button></div></article>`);
   if (R.voice) sayEN(w.en);
   X.setG({ mode: 'vok', enter: () => next() });
   document.querySelector('[data-act="vnext"]').focus({ preventScroll: true });
@@ -193,12 +202,12 @@ function showMatch(ws) {
 }
 function drawMatch(bad) {
   const { ws, right, pick, pairs } = R.m;
-  X.view(hud() + `<article class="pn task"><p class="prm">Zuordnen: Tippe ein englisches Wort an, dann die deutsche Bedeutung.</p><div class="match"><div>${ws.map((w, i) => `<button class="mi${pick === i ? ' sel' : ''}${pairs[i] != null ? ' done' : ''}" data-act="vml" data-i="${i}" ${pairs[i] != null ? 'disabled' : ''}><span>${esc(w.en)}</span>${pairs[i] != null ? ' ✓' : ''}</button>`).join('')}</div><div>${right.map(j => { const used = Object.values(pairs).includes(j); return `<button class="mc${used ? ' done' : ''}${bad === j ? ' no' : ''}" data-act="vmr" data-j="${j}" ${used ? 'disabled' : ''}>${deLine(ws[j])}${used ? ' ✓' : ''}</button>`; }).join('')}</div></div><div id="fb" aria-live="polite"></div></article>`);
+  X.view(hud() + `<article class="pn task"><p class="prm">Zuordnen: Tippe ${LG(R.p).word} an, dann die deutsche Bedeutung.</p><div class="match"><div>${ws.map((w, i) => `<button class="mi${pick === i ? ' sel' : ''}${pairs[i] != null ? ' done' : ''}" data-act="vml" data-i="${i}" ${pairs[i] != null ? 'disabled' : ''}><span>${esc(w.en)}</span>${pairs[i] != null ? ' ✓' : ''}</button>`).join('')}</div><div>${right.map(j => { const used = Object.values(pairs).includes(j); return `<button class="mc${used ? ' done' : ''}${bad === j ? ' no' : ''}" data-act="vmr" data-j="${j}" ${used ? 'disabled' : ''}>${deLine(ws[j])}${used ? ' ✓' : ''}</button>`; }).join('')}</div></div><div id="fb" aria-live="polite"></div></article>`);
 }
 function matchPick(side, i) {
   const m = R.m;
   if (side === 'l') { m.pick = i; return drawMatch(); }
-  if (m.pick == null) { X.toast('Erst ein englisches Wort antippen.'); return; }
+  if (m.pick == null) { X.toast('Erst ' + LG(R.p).word + ' antippen.'); return; }
   if (m.pick === i || m.ws[i].de === m.ws[m.pick].de) { m.pairs[m.pick] = i; m.pick = null; if (Object.keys(m.pairs).length === m.ws.length) { addXP(5); X.burst('ZUGEORDNET!'); R.done = true; return next(); } return drawMatch(); }
   m.pick = null; drawMatch(i); X.shake(document.querySelector('.task'));
 }
@@ -223,16 +232,40 @@ function spotPick(i) {
   X.setG({ mode: 'vok', enter: () => next() });
 }
 
+/* --- Bedeutung erkennen: Latein → Deutsch (antippen) --- */
+function showMean(w) {
+  const v = V.vstate(S(), R.p.id);
+  const other = shuffle(R.p.words.filter(x => x !== w && x.de !== w.de && !x.mk.some(m => w.mk.includes(m))));
+  const same = other.filter(x => x.type === w.type), pickd = [...same, ...other.filter(x => x.type !== w.type)];
+  const ds = []; for (const x of pickd) { if (ds.length >= 3) break; if (!ds.some(y => y.de === x.de)) ds.push(x); }
+  if (ds.length < 2) { R.cur.kind = 'type'; return showType(w, 'type'); }
+  const opts = shuffle([w, ...ds]);
+  R.mean = { opts, ans: opts.indexOf(w) }; void v;
+  X.view(hud() + `<article class="pn task"><p class="prm">Was heißt das auf Deutsch?</p><p class="ven">${esc(w.en)}</p>${w.note ? `<p class="mut">${esc(w.note)}</p>` : ''}<div class="opts">${opts.map((o, i) => `<button class="opt" data-act="vmean" data-i="${i}"><kbd>${i + 1}</kbd><span>${deLine(o)}</span></button>`).join('')}</div><div id="fb" aria-live="polite"></div></article>`);
+  X.setG({ mode: 'vok', enter: null, keys: k => { if (/^[1-4]$/.test(k) && !R.done) meanPick(+k - 1); } });
+}
+function meanPick(i) {
+  if (R.done || !R.mean || i >= R.mean.opts.length) return; R.done = true;
+  const w = R.cur.w, ok = i === R.mean.ans;
+  document.querySelectorAll('.opt').forEach((b, k) => { b.disabled = true; if (k === R.mean.ans) b.classList.add('ok'); else if (k === i) b.classList.add('no'); });
+  R.asked++;
+  if (ok) { R.combo++; R.firstRight++; R.maxCombo = Math.max(R.maxCombo, R.combo); addXP(5); X.burst('ERKANNT!'); }
+  else { R.combo = 0; R.wrong.set(w.id, (R.wrong.get(w.id) || 0) + 1); if (!R.cur.recorded) { V.record(S(), R.p.id, w.id, { ok: false }); R.cur.recorded = true; logErr(w, '(Bedeutung) ' + R.mean.opts[i].de); } requeue(w); X.save(); }
+  fb(`<div class="fb ${ok ? 'ok' : 'sol'}"><h3>${ok ? '✓ Richtig' : '✗ Nicht ganz'}</h3><p><b>${esc(w.en)}</b> = ${deLine(w)}</p>${ok ? '' : '<p class="mut">Das Wort kommt gleich nochmal, dann schreibst du es selbst.</p>'}<button class="btn blk" data-act="vnext">Weiter <small>Enter</small></button></div>`);
+  X.setG({ mode: 'vok', enter: () => next() });
+  document.querySelector('[data-act="vnext"]').focus({ preventScroll: true });
+}
+
 /* --- Schreiben: Deutsch → Englisch, Lückensatz, Hördiktat --- */
 function showType(w, kind) {
   if (kind === 'cloze' && !(w.ex && (w.ex.match(/___/g) || []).length === 1)) kind = 'type';
   if (kind === 'listen' && !R.voice) kind = 'type';
   R.kind = kind;
-  const inp = `<input class="field inp vin" id="vin" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Antwort auf Englisch">`;
+  const inp = `<input class="field inp vin" id="vin" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Antwort auf ${langName(R.p)}">`;
   let body;
   if (kind === 'cloze') body = `<p class="prm">Setz das passende Wort ein.</p><p class="vcloze">${esc(w.ex).replace('___', inp)}</p><p class="mut">= ${deLine(w)}</p>`;
   else if (kind === 'listen') body = `<p class="prm">Hördiktat: Hör genau hin und schreib das englische Wort.</p><div class="row" style="margin-top:0"><button class="btn" data-act="vsaycur">🔊 Nochmal hören</button></div>${inp}`;
-  else body = `<p class="prm">Auf Englisch:${typeBadge(w) ? ` <span class="tag">${typeBadge(w)}</span>` : ''}</p><p class="vde">${deLine(w)}</p>${inp}`;
+  else body = `<p class="prm">Auf ${langName(R.p)}:${typeBadge(w) ? ` <span class="tag">${typeBadge(w)}</span>` : ''}</p><p class="vde">${deLine(w)}</p>${inp}`;
   const first = !R.cur.retry && V.isNew(V.vstate(S(), R.p.id).w[w.id]);
   X.view(hud() + `<article class="pn task">${R.cur.retry ? '<span class="chip combo">Nochmal, jetzt sitzt es!</span>' : first ? '<span class="chip">Erstabfrage: Kennst du es noch?</span>' : ''}${body}<div id="vhint"></div><div class="row"><button class="btn red" id="chk" data-act="vcheck">Prüfen <small>Enter</small></button><button class="btn" data-act="vhelp">Tipp</button></div><div id="fb" aria-live="polite"></div><div class="taskbar"><button class="linkbtn" data-act="vreport">⚑ Wort melden</button></div></article>`);
   if (kind === 'listen') setTimeout(() => sayEN(w.en), 150);
@@ -266,7 +299,8 @@ function right(w, r) {
   const notes = [];
   if (r.syn) notes.push(`Auch richtig! Im Buch steht hier: <b>${esc(w.en)}</b>`);
   if (r.noTo) notes.push(`Im Test lieber mit „to“: <b>${esc(w.en)}</b>`);
-  if (!r.syn && !r.noTo && r.exact === false && R.kind !== 'cloze') notes.push(`So steht es im Buch: <b>${esc(w.en)}</b>`);
+  if (r.short) notes.push(`Richtig! Im Test mit Lernform: <b>${esc(w.en)}</b>`);
+  if (!r.syn && !r.noTo && !r.short && r.exact === false && R.kind !== 'cloze') notes.push(`So steht es im Buch: <b>${esc(w.en)}</b>`);
   if (w.note) notes.push('! ' + esc(w.note));
   document.getElementById('vin').classList.add('good'); document.getElementById('vin').disabled = true;
   fb(`<div class="fb ok"><h3>✓ ${esc(R.kind === 'cloze' ? gapText(w) : w.en)}</h3>${notes.map(n => `<p>${n}</p>`).join('')}<p class="mut">${deLine(w)}</p><button class="btn blk" data-act="vnext">Weiter <small>Enter</small></button></div>`);
@@ -288,7 +322,7 @@ function wrongAnswer(w, r, raw) {
   else if (r.confused) msg = `<b>${esc(raw.trim())}</b> heißt „${deLine(r.confused)}“. Gesucht ist ein anderes Wort.`;
   else if (r.nearMiss) msg = 'Ganz knapp! Ein Buchstabe stimmt nicht. Schau genau hin:';
   if (R.tries === 1) {
-    const target = R.kind === 'cloze' ? gapText(w) : r.best;
+    const target = pl(R.kind === 'cloze' ? gapText(w) : r.best);
     fb(`<div class="fb tip"><h3>Noch nicht. Hier ein Tipp</h3>${msg ? `<p>${msg}</p>` : ''}${r.nearMiss || r.caseErr ? `<p class="vdiff" aria-label="Deine Antwort mit markierten Fehlern">${diffHTML(raw.trim(), target)}</p><p class="mut">Rot = falscher Buchstabe, unterstrichen = fehlt.</p>` : `<p class="vpat">${esc(V.pattern(target, 1))}</p>`}<p class="mut">Versuch es nochmal.</p></div>`);
     inp.select(); return;
   }
@@ -299,7 +333,7 @@ function solution(w, raw) {
   const target = R.kind === 'cloze' ? gapText(w) : w.en;
   R.copy = true;
   const inp = document.getElementById('vin'); inp.value = ''; inp.classList.remove('bad'); inp.focus();
-  fb(`<div class="fb sol"><h3>So schreibt man es</h3><p class="vsol">${esc(target)}</p>${raw ? `<p class="vdiff">Du: ${diffHTML(raw.trim(), target)}</p>` : ''}${w.note ? `<p class="mut">! ${esc(w.note)}</p>` : ''}<p><b>Schreib es einmal ab</b> und drück Enter. Das Wort kommt gleich nochmal.</p></div>`);
+  fb(`<div class="fb sol"><h3>So schreibt man es</h3><p class="vsol">${esc(target)}</p>${raw ? `<p class="vdiff">Du: ${diffHTML(raw.trim(), pl(target))}</p>` : ''}${w.note ? `<p class="mut">! ${esc(w.note)}</p>` : ''}<p><b>Schreib es einmal ab</b> und drück Enter. Das Wort kommt gleich nochmal.</p></div>`);
   if (R.voice) sayEN(w.en);
   requeue(w);
 }
@@ -318,7 +352,7 @@ function copyCheck() {
 // Tipp-Leiter: 1. Anfangsbuchstabe und Länge, 2. Buchstaben zum Antippen, 3. Lösung
 function help() {
   if (R.done || R.copy) return;
-  const w = R.cur.w, target = R.kind === 'cloze' ? gapText(w) : w.en;
+  const w = R.cur.w, target = pl(R.kind === 'cloze' ? gapText(w) : w.en);
   R.help++;
   if (!R.cur.recorded && R.kind !== 'listen') { V.record(S(), R.p.id, w.id, { ok: false, helped: true }); R.cur.recorded = true; X.save(); }
   const h = document.getElementById('vhint');
@@ -380,8 +414,8 @@ function probe(p, t, quest) {
   if (ws.length > 25) { const weak = shuffle(ws.filter(w => !V.isSure(v.w[w.id]))), sure = shuffle(ws.filter(w => V.isSure(v.w[w.id]))); ws = shuffle([...weak.slice(0, 15), ...sure].slice(0, 25).concat(weak.slice(15)).slice(0, 25)); }
   else ws = shuffle(ws);
   R = { p, t, ws, t0: Date.now(), ctrl: false, title: 'Probetest', quest: quest || null };
-  X.view(X.top('Probetest: ' + esc(t.title), 'vhub" data-p="' + p.id) + `<section class="pn story"><p>So wie in der Schule: ${ws.length} Wörter von Deutsch nach Englisch, keine Tipps, jedes Wort zählt so, wie du es abgibst. Mit Tab oder Enter springst du zum nächsten Feld. Vor dem Abgeben kommt der Kontroll-Blick.</p></section>
-  <section class="pn"><table class="lst vprobe"><tbody>${ws.map((w, i) => `<tr><td class="mut">${i + 1}.</td><td>${deLine(w)}</td><td><input class="field inp" data-i="${i}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${i + 1}. ${esc(w.de)} auf Englisch"></td></tr>`).join('')}</tbody></table>
+  X.view(X.top('Probetest: ' + esc(t.title), 'vhub" data-p="' + p.id) + `<section class="pn story"><p>So wie in der Schule: ${ws.length} Wörter von Deutsch nach ${langName(p)}, keine Tipps, jedes Wort zählt so, wie du es abgibst. Mit Tab oder Enter springst du zum nächsten Feld. Vor dem Abgeben kommt der Kontroll-Blick.</p></section>
+  <section class="pn"><table class="lst vprobe"><tbody>${ws.map((w, i) => `<tr><td class="mut">${i + 1}.</td><td>${deLine(w)}</td><td><input class="field inp" data-i="${i}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${i + 1}. ${esc(w.de)} auf ${langName(p)}"></td></tr>`).join('')}</tbody></table>
   <div id="ctrl"></div><div class="row"><button class="btn red" data-act="vprobectl">Kontroll-Blick</button></div></section>`);
   document.querySelector('.vprobe .inp').focus();
   X.setG({ mode: 'vprobe', enter: () => { const a = document.activeElement; if (a && a.classList.contains('inp')) { const nx = document.querySelector(`.vprobe .inp[data-i="${+a.dataset.i + 1}"]`); if (nx) nx.focus(); else probeCtl(); } } });
@@ -390,7 +424,7 @@ function probeCtl() {
   const empty = [...document.querySelectorAll('.vprobe .inp')].filter(i => !i.value.trim());
   document.querySelectorAll('.vprobe .inp').forEach(i => i.classList.toggle('bad', !i.value.trim()));
   R.ctrl = true;
-  document.getElementById('ctrl').innerHTML = `<div class="ctrl"><h3>Kontroll-Blick</h3><ul><li>Jedes Wort nochmal Buchstabe für Buchstabe lesen: Doppelbuchstaben? Vertauschte Buchstaben?</li><li><b>I</b> und Namen groß? Apostroph richtig (I'm, can't)?</li><li>Verben mit <b>to</b>? Mehrzahl-Wörter mit <b>s</b> (trousers, jeans)?</li>${empty.length ? `<li><b>${empty.length} Feld${empty.length > 1 ? 'er sind' : ' ist'} noch leer</b> (rot markiert). Lieber etwas hinschreiben als nichts.</li>` : ''}</ul><div class="row"><button class="btn red" data-act="vprobedone">Abgeben</button></div></div>`;
+  document.getElementById('ctrl').innerHTML = `<div class="ctrl"><h3>Kontroll-Blick</h3><ul>${LG(R.p).ctrl.map(x => `<li>${x}</li>`).join('')}${empty.length ? `<li><b>${empty.length} Feld${empty.length > 1 ? 'er sind' : ' ist'} noch leer</b> (rot markiert). Lieber etwas hinschreiben als nichts.</li>` : ''}</ul><div class="row"><button class="btn red" data-act="vprobedone">Abgeben</button></div></div>`;
   document.querySelector('[data-act="vprobedone"]').focus({ preventScroll: true });
   X.setG({ mode: 'vprobe', enter: null });
 }
@@ -410,7 +444,7 @@ function probeDone() {
   X.view(`<section class="pn story" style="border-left-color:${note <= 2 ? 'var(--grn)' : 'var(--red)'}"><p class="who">Probetest</p><h2>${note <= 2 ? 'Testreif!' : 'Da geht noch was'}</h2>
   <div class="res"><div>Noten-Prognose<b class="big">${note}</b></div><div>Richtig<b>${right}/${res.length}</b></div><div>Zeit<b>${X.mmss(Date.now() - R.t0)}</b></div><div>XP<b>+${xp}</b></div></div>
   <p class="mut">Die Prognose ist eine Schätzung; wie streng eure Lehrkraft bewertet, kann abweichen.</p>${questMsg}</section>
-  ${wrong.length ? `<section class="pn"><h3>Das war noch nicht richtig</h3><table class="lst stack"><thead><tr><th>Deutsch</th><th>Du</th><th>Richtig</th></tr></thead><tbody>${wrong.map(x => `<tr><td>${deLine(x.w)}</td><td>${x.raw.trim() ? diffHTML(x.raw.trim(), x.r.best || x.w.en) : '<span class="mut">leer</span>'}${x.r.caseErr ? ' <span class="tag flue">groß!</span>' : ''}</td><td><b>${esc(x.w.en)}</b></td></tr>`).join('')}</tbody></table></section>` : ''}
+  ${wrong.length ? `<section class="pn"><h3>Das war noch nicht richtig</h3><table class="lst stack"><thead><tr><th>Deutsch</th><th>Du</th><th>Richtig</th></tr></thead><tbody>${wrong.map(x => `<tr><td>${deLine(x.w)}</td><td>${x.raw.trim() ? diffHTML(x.raw.trim(), p.lang === 'la' ? V.plain(x.r.best || x.w.en) : (x.r.best || x.w.en)) : '<span class="mut">leer</span>'}${x.r.caseErr ? ' <span class="tag flue">groß!</span>' : ''}</td><td><b>${esc(x.w.en)}</b></td></tr>`).join('')}</tbody></table></section>` : ''}
   <div class="row">${wrong.length ? `<button class="btn red" data-act="vprobeerr">Diese ${wrong.length} Wörter jetzt üben</button>` : ''}<button class="btn${wrong.length ? '' : ' red'}" data-act="vhub" data-p="${p.id}">Zur Übersicht</button></div>`);
   R.probeWrong = wrong.map(x => x.w);
   X.setG({ mode: 'end' });
@@ -421,7 +455,7 @@ function paper(p, t, quest) {
   const v = V.vstate(S(), p.id);
   const ws = shuffle(V.testWords(p, t)).sort((a, b) => (V.isSure(v.w[a.id]) ? 1 : 0) - (V.isSure(v.w[b.id]) ? 1 : 0)).slice(0, 20);
   R = { p, t, ws, t0: Date.now(), title: 'Papier-Probe', quest: quest || null };
-  X.view(X.top('Papier-Probe', 'vhub" data-p="' + p.id) + `<section class="pn story"><p>Nimm ein Blatt und einen Stift. Schreib die englischen Wörter mit Nummer auf, so wie im echten Test. Erst wenn du fertig bist, auf „Auflösen“ tippen.</p></section>
+  X.view(X.top('Papier-Probe', 'vhub" data-p="' + p.id) + `<section class="pn story"><p>Nimm ein Blatt und einen Stift. Schreib die ${LG(p).adj} Wörter mit Nummer auf, so wie im echten Test. Erst wenn du fertig bist, auf „Auflösen“ tippen.</p></section>
   <section class="pn"><ol class="vpaper">${ws.map(w => `<li>${deLine(w)}</li>`).join('')}</ol><div class="row"><button class="btn red" data-act="vpaperrev">Auflösen</button></div></section>`);
   X.setG({ mode: 'vpaper', enter: null });
 }
@@ -514,7 +548,8 @@ export const acts = {
   vlet: (d, btn) => letterPick(btn),
   vml: d => matchPick('l', +d.i), vmr: d => matchPick('r', +d.j),
   vspot: d => spotPick(+d.i),
-  vsaycur: () => { if (R && R.cur) { if (!sayEN(R.cur.w.en)) X.toast('Dieser Browser kann nicht vorlesen.'); } },
+  vmean: d => meanPick(+d.i),
+  vsaycur: () => { if (R && R.cur && R.voice) { if (!sayEN(R.cur.w.en)) X.toast('Dieser Browser kann nicht vorlesen.'); } },
   vsay: d => { const w = pack(d.p)?.byId.get(d.w); if (w && !sayEN(w.en)) X.toast('Dieser Browser kann nicht vorlesen.'); },
   vquit: () => { if (R) X.addTime(Date.now() - R.t0); X.save(); const pid = R?.p?.id; R = null; hub(pid); },
   vreport: () => { if (!R || !R.cur?.w) return; S().reported.push({ d: Date.now(), sk: 'vok/' + R.p.id + '/' + R.cur.w.id, q: 'Vokabel: ' + R.cur.w.de + ' = ' + R.cur.w.en, c: R.cur.w.en }); const k = V.vstate(S(), R.p.id).w[R.cur.w.id]; if (k && R.cur.recorded && k.ok === false) { k.x = Math.max(0, k.x - 1); k.ok = null; } X.save(); X.toast('Danke! Das Wort ist gemeldet und zählt nicht.'); R.done = true; next(); },
@@ -538,4 +573,4 @@ export const acts = {
   vtestdel: d => { const v = V.vstate(S(), d.p); v.tests = v.tests.filter(t => t.date !== d.d); X.save(); X.rerenderParents(); },
 };
 // für das Prüfsystem
-export const _test = { get R() { return R; }, PK, STATE, answer: () => (R && R.cur && R.cur.w ? (R.kind === 'cloze' ? gapText(R.cur.w) : R.cur.w.en) : null) };
+export const _test = { get R() { return R; }, PK, STATE, answer: () => (R && R.cur && R.cur.w ? (R.kind === 'cloze' ? gapText(R.cur.w) : R.cur.w.en) : null), mean: () => (R && R.mean ? R.mean.ans : null) };
