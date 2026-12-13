@@ -22,7 +22,7 @@ export function prepPack(raw) {
     let id = w.id || (w.sec + ':' + slug(w.en));
     while (used.has(id)) id += '_';
     used.add(id);
-    return Object.assign({}, w, { id, i, si: secIdx.has(w.sec) ? secIdx.get(w.sec) : -1, acc: acceptKeys(w), mk: meanings(w.de).map(meaningKey) });
+    return Object.assign({}, w, { id, i, si: secIdx.has(w.sec) ? secIdx.get(w.sec) : -1, acc: acceptKeys(w, raw.lang), mk: meanings(w.de).map(meaningKey) });
   });
   p.byId = new Map(p.words.map(w => [w.id, w]));
   // Wörter mit gleicher deutscher Bedeutung (klein → little/small): beide gelten als richtig
@@ -56,8 +56,10 @@ export function basic(s) {
     .replace(/[.,!?;:"“”„()]/g, ' ')
     .replace(/\s+/g, ' ').trim();
 }
+// Längenstriche (Latein: clāmāre) zählen beim Prüfen nicht, im Test schreibt man sie nicht
+export const plain = s => String(s ?? '').normalize('NFD').replace(/[\u0304\u0306]/g, '').normalize('NFC');
 export function key(s) {
-  let k = basic(s).toLowerCase();
+  let k = plain(basic(s)).toLowerCase();
   for (const [re, to] of CONTRACTIONS) k = k.replace(re, to);
   return k.replace(/\s*\/\s*/g, '/').replace(/\s+/g, ' ').trim();
 }
@@ -83,12 +85,14 @@ function paren(s) {
   if (!m) return [s];
   return [...new Set([...paren(m[1] + m[3]), ...paren(m[1] + m[2] + m[3])])].map(x => x.replace(/\s+/g, ' ').trim());
 }
-export function acceptKeys(w) {
+export function acceptKeys(w, lang) {
   const forms = [w.en, ...(w.alt || [])];
   const out = new Map();
   for (const f of forms) for (const v of paren(f)) {
     const k = key(v); if (!k) continue;
-    out.set(k, { key: k, form: v, caps: capsOf(v, w.type) });
+    out.set(k, { key: k, form: v, caps: lang === 'la' ? [] : capsOf(v, w.type) });
+    // Latein: Lernform „clāmāre, clāmō“; der Infinitiv allein gilt auch (mit Hinweis auf die Lernform)
+    if (lang === 'la' && w.type === 'verb' && /,/.test(v)) { const inf = v.split(',')[0].trim(); const k2 = key(inf); if (k2 && !out.has(k2)) out.set(k2, { key: k2, form: inf, caps: [], short: true }); }
     // Verben ohne „to“ gelten auch (mit Hinweis)
     if (w.type === 'verb' && /^to /.test(k)) { const k2 = k.slice(3); if (!out.has(k2)) out.set(k2, { key: k2, form: v.replace(/^to /i, ''), caps: capsOf(v, w.type), noTo: true }); }
   }
@@ -106,7 +110,7 @@ export function check(pack, word, raw) {
   const hit = word.acc.find(a => a.key === g);
   if (hit) {
     if (!capsOk(raw, hit.caps)) return { ok: false, caseErr: true, caps: hit.caps, best: hit.form, dist: 0 };
-    return { ok: true, noTo: !!hit.noTo, best: hit.form, exact: basic(raw) === basic(hit.form) };
+    return { ok: true, noTo: !!hit.noTo, short: !!hit.short, best: hit.form, exact: plain(basic(raw)) === plain(basic(hit.form)) };
   }
   // Gleiche deutsche Bedeutung (Synonym im Buch): zählt als richtig
   for (const sid of word.syn || []) {
@@ -200,6 +204,8 @@ export function testWords(pack, test) { const s = new Set(test.secs || []); retu
 // Ergebnis: Liste von Schritten {w, kind}. kind: 'intro' (neues Wort zeigen), 'match' (Zuordnen, mehrere Wörter),
 // 'type' (Deutsch → Englisch), 'cloze' (Lückensatz), 'listen' (Hördiktat), 'spot' (Fehlerjagd)
 export function pickKind(w, k, rnd = Math.random, opts = {}) {
+  // Latein: Deutsch → Latein schreiben, dazu Latein → Deutsch erkennen ('mean'); kein Hördiktat, keine Lückensätze
+  if (opts.lang === 'la') return (!k || !k.c || k.ok === false) ? (rnd() < 0.25 ? 'mean' : 'type') : (rnd() < 0.35 ? 'mean' : 'type');
   if (!k || !k.c || k.c.reps < 2 || k.ok === false) return rnd() < 0.3 && w.ex ? 'cloze' : 'type';
   const r = rnd();
   if (r < 0.55) return 'type';
@@ -241,6 +247,12 @@ export function testRound(S, pack, test, { now = Date.now(), n = 16, newMax = 10
   notSure.sort((a, b) => (v.w[a.id].ok === false ? 0 : 1) - (v.w[b.id].ok === false ? 0 : 1) || (v.w[a.id].d === today) - (v.w[b.id].d === today));
   const sure = ws.filter(w => isSure(v.w[w.id])).sort((a, b) => currentR(v.w[a.id].c, now) - currentR(v.w[b.id].c, now));
   // Runde mit neuen Wörtern: bis zu 10 neue, dazwischen bis zu 8 Wiederholungen (Interleaving); sonst nur festigen
+  // Schon in der Schule gelernt (known): nichts neu einführen, sondern direkt abfragen. Wer es kann, ist schnell durch.
+  if (test.known) {
+    const firsts = fresh.slice(0, newMax ? Math.min(newMax, 16) : 0);
+    const old = [...notSure, ...(newMax ? [] : sure)].slice(0, Math.max(0, n - firsts.length));
+    return buildSteps(S, pack, [], shuffle([...firsts, ...old], rnd), { rnd, voice, firstType: true });
+  }
   const newOnes = fresh.slice(0, Math.min(newMax, 10));
   const old = newOnes.length ? notSure.slice(0, 8) : [...notSure, ...sure].slice(0, n);
   return buildSteps(S, pack, newOnes, shuffle(old, rnd), { rnd, voice });
@@ -249,7 +261,7 @@ export function testRound(S, pack, test, { now = Date.now(), n = 16, newMax = 10
 export function errorRound(S, pack, words, { rnd = Math.random } = {}) {
   return buildSteps(S, pack, [], shuffle(words, rnd), { rnd, forceType: true });
 }
-function buildSteps(S, pack, newOnes, old, { rnd, voice, forceType }) {
+function buildSteps(S, pack, newOnes, old, { rnd, voice, forceType, firstType }) {
   const v = vstate(S, pack.id);
   const steps = [];
   // Neue Wörter: zeigen (mit Beispiel und Aussprache), zuordnen, dann selbst schreiben, gemischt mit Wiederholungen
@@ -260,7 +272,7 @@ function buildSteps(S, pack, newOnes, old, { rnd, voice, forceType }) {
   }
   const tail = [];
   const newType = newOnes.map(w => ({ w, kind: 'type' }));
-  const olds = old.map(w => ({ w, kind: forceType ? 'type' : pickKind(w, v.w[w.id], rnd, { voice }) }));
+  const olds = old.map(w => ({ w, kind: forceType || (firstType && isNew(v.w[w.id])) ? 'type' : pickKind(w, v.w[w.id], rnd, { voice, lang: pack.lang }) }));
   // neue Wörter nicht direkt hintereinander abfragen, sondern zwischen die Wiederholungen streuen
   let a = 0, b = 0;
   while (a < newType.length || b < olds.length) {
@@ -304,7 +316,7 @@ export function testPlan(S, pack, test, now = Date.now()) {
     items.push({ type: 'errors', label: 'Kurz aufwärmen: nur die Wörter, die zuletzt gewackelt haben (5 Min.)' });
     return { d, pr, items, minutes: 5 };
   }
-  if (pr.neu && perDay) items.push({ type: 'round', label: `Neue Wörter lernen: heute noch ${perDay} (${pr.neu} von ${pr.total} sind neu)`, newMax: Math.min(perDay, 16), left: perDay });
+  if (pr.neu && perDay) items.push({ type: 'round', label: test.known ? `Alle Wörter einmal abfragen: heute noch ${perDay} von ${pr.total} (was sitzt, ist schnell durch)` : `Neue Wörter lernen: heute noch ${perDay} (${pr.neu} von ${pr.total} sind neu)`, newMax: Math.min(perDay, 16), left: perDay });
   if (pr.lernt + pr.wackelt) items.push({ type: 'round', label: `Festigen: ${pr.lernt + pr.wackelt} Wörter sind noch nicht sicher`, newMax: 0 });
   if (d <= 2 && !pr.neu) items.push({ type: 'paper', label: 'Papier-Probe: auf ein Blatt schreiben, dann selbst kontrollieren' });
   if (d === 1 || (d === 2 && !pr.neu && pr.sicher >= pr.total * 0.6)) items.push({ type: 'probe', label: probeToday ? 'Probetest nochmal (nur wenn du magst)' : 'Probetest: wie in der Schule, ohne Hilfe' });

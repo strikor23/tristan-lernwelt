@@ -8,7 +8,7 @@ Lern-Web-App für Tristan: ein fester Spielmotor plus Inhaltspakete pro Thema. L
 | --- | --- |
 | `js/core/` | Spielmotor: Zufall mit Seed, Antwortprüfung, Wiederholungsplaner (FSRS), Lernlogik, Spielstand, Aufgaben-Ansichten |
 | `js/world/` | Tristans Welt: drei Settings, Ränge, Ausrüstung, Erfolge, Portal-Halle, Raid (`raid.js`: Heldenklassen, Boss, Kopfrechnen für Mitspieler) |
-| `js/packs/` | Inhaltspakete, z. B. `mathe/groessen.js` (Größen-Saga) |
+| `js/packs/` | Inhaltspakete, z. B. `mathe/groessen.js` (Größen-Saga), `latein/konjugation.js` (Formen-Ruinen: Präsens ā/ē/ī und esse) |
 | `js/content.js` | Liste aller Pakete und anstehender Arbeiten |
 | `tests/` | Prüfsystem |
 

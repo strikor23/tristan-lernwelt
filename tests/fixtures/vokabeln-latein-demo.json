@@ -1,0 +1,15 @@
+{
+  "id": "lademo", "lang": "la", "subject": "latein", "title": "Latein-Demo (nur für Tests)",
+  "sections": [ { "id": "l1", "name": "Lektion 1", "pages": "1" }, { "id": "l2", "name": "Lektion 2", "pages": "2" } ],
+  "words": [
+    { "en": "clāmāre, clāmō", "de": "rufen", "type": "verb", "sec": "l1" },
+    { "en": "esse, sum", "de": "sein", "type": "verb", "sec": "l1" },
+    { "en": "amīcus", "de": "der Freund", "type": "noun", "sec": "l1", "note": "Genus: m (maskulin)" },
+    { "en": "(nōn) placet", "de": "es gefällt (nicht)", "type": "phrase", "sec": "l1" },
+    { "en": "salvē!/salvēte!", "alt": ["salvē", "salvēte"], "de": "sei gegrüßt!/seid gegrüßt!; hallo!", "type": "phrase", "sec": "l2" },
+    { "en": "ubī?", "de": "wo?", "type": "other", "sec": "l2" },
+    { "en": "exspectāre, exspectō", "de": "warten (auf), erwarten", "type": "verb", "sec": "l2" },
+    { "en": "et", "de": "und; auch", "type": "other", "sec": "l2" },
+    { "en": "etiam", "de": "auch; sogar", "type": "other", "sec": "l2" }
+  ]
+}

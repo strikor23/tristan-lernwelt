@@ -98,18 +98,23 @@ export function buildQuest(S, packs, exams, now = Date.now()) {
   const weak = weakSkills(S, examPacks);
   for (const id of focusWeakSkills(S, packs, examPacks)) if (!weak.includes(id) && weak.length < 4) weak.push(id);
   if (due.length) rounds.push({ id: 'review', name: 'Wiederholen', desc: `${due.length} Thema${due.length > 1 ? 'en sind' : ' ist'} heute fällig. Bunt gemischt.`, skills: due.slice(0, 6), n: 7 });
+  // Turbo am Vortag: Arbeit morgen, aber noch Lektionen offen. Dann die Grundlagen-Lektionen aus dem Crashkurs-Plan
+  if (examMode && dLeft === 1) {
+    const L = examPlan(S, packs, exam, now).today.items.filter(i => i.type === 'lesson');
+    L.forEach((it, k) => rounds.push({ id: 'turbo' + k, name: 'Turbo-Lektion ' + (k + 1) + ' von ' + L.length, desc: it.label.replace(/^Lektion /, ''), level: [it.pack, it.si, it.li], exact: true }));
+  }
   if (!(examMode && dLeft <= 1)) {
     const nx = (exam && dLeft <= 14 && nextLevelAll(S, packs, exam.packs, exam)) || nextLevelAll(S, packs, examPacks);
     if (nx) rounds.push({ id: 'new', name: 'Neues Level', desc: `${nx.pack.title}: ${nx.level.name}`, level: [nx.pack.id, nx.si, nx.li] });
   }
   if (weak.length) rounds.push({ id: 'weak', name: 'Schwachstellen', desc: 'Was zuletzt gewackelt hat oder als Schwäche markiert ist, mit Extra-Anteil.', skills: weak.slice(0, 4), n: 7 });
-  rounds.push({ id: 'care', name: 'Sorgfalts-Runde', desc: 'Fehler finden, genau lesen, Kontroll-Blick.', care: true, n: 6 });
+  rounds.push({ id: 'care', name: 'Sorgfalts-Runde', desc: 'Fehler finden, genau lesen, Kontroll-Blick.', care: true, n: 6, packs: examPacks || null });
   if (examMode) {
     if (dLeft <= 1) rounds.push({ id: 'boss', name: 'Probe-Arbeit', desc: 'Die Generalprobe unter echten Bedingungen.', boss: exam.packs[0], examBoss: examId(exam) });
     else rounds.push({ id: 'exam', name: 'Arbeits-Training', desc: `Gemischt aus allen Themen der Arbeit.`, examMix: exam.packs, secs: exam.sections || null, n: 8 });
   }
   // Ohne Lernstand: Einstieg statt leerer Wiederholung
-  if (!rounds.some(r => r.id === 'review' || r.id === 'new' || r.id === 'weak')) rounds.unshift({ id: 'mixed', name: 'Gemischtes Training', desc: 'Querbeet durch alles, was du schon kannst.', examMix: packs.map(p => p.id), n: 7 });
+  if (!rounds.some(r => r.id === 'review' || r.id === 'new' || r.id === 'weak' || r.exact)) rounds.unshift({ id: 'mixed', name: 'Gemischtes Training', desc: 'Querbeet durch alles, was du schon kannst.', examMix: examPacks || packs.map(p => p.id), n: 7 });
   return { exam, dLeft, examMode, minutes: examMode ? (dLeft <= 2 ? 45 : 40) : 30, rounds };
 }
 
