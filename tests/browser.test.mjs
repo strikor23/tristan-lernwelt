@@ -465,7 +465,7 @@ try {
     await lp.waitForSelector('text=Gelernt bis', { timeout: 10000 });
     await lp.click('[data-act="home"]');
     const q = await lp.textContent('.quest');
-    T.ok(/Latein-Test Lektion 1–2/.test(q) && /Turbo-Lektion 1 von 5/.test(q) && /Probe-Arbeit/.test(q) && !/Vokabeln Latein \(Dauertraining\)/.test(q), 'Latein morgen: Tagesquest mit Vokabeltest-Training, 5 Turbo-Lektionen und Generalprobe');
+    T.ok(/Latein-Test Lektion 1–2/.test(q) && /Turbo-Lektion 1 von 6/.test(q) && /Probe-Arbeit/.test(q) && !/Vokabeln Latein \(Dauertraining\)/.test(q), 'Latein morgen: Tagesquest mit Vokabeltest-Training, 6 Turbo-Lektionen und Generalprobe');
     T.ok(/Morgen/.test(await lp.textContent('.countdown')), 'Countdown zeigt den Latein-Test morgen');
     await lp.click('.qr:has-text("Latein-Test Lektion") [data-act="quest"]');
     const VR = () => lp.evaluate(() => { const r = window.__LW.VS._test.R; return r && r.cur ? { kind: r.cur.kind, ans: window.__LW.VS._test.answer(), mean: window.__LW.VS._test.mean() } : null; });
@@ -482,7 +482,7 @@ try {
     }
     T.ok(n === 9 && short, `Latein-Test: alle ${n} Wörter abgefragt`);
     // Turbo-Lektion aus der Tagesquest
-    await lp.click('[data-act="home"]'); await lp.click('.qr:has-text("Turbo-Lektion 1 von 5") [data-act="quest"]');
+    await lp.click('[data-act="home"]'); await lp.click('.qr:has-text("Turbo-Lektion 1 von 6") [data-act="quest"]');
     T.ok(/Tor der Rufer/.test(await lp.textContent('.story')), 'Turbo-Lektion 1 öffnet das erste Latein-Level');
     await lp.keyboard.press('Enter');
     const tl = await playUntilEnd(lp, {});

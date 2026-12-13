@@ -2,7 +2,7 @@
 // Dazu: Schreibweisen (mit/ohne Längenstriche, groß/klein) werden über die echte Prüfung als richtig erkannt.
 import { suite } from './lib/harness.mjs';
 import { strip } from './lib/quantity.mjs';
-import PACK, { VERBS } from '../js/packs/latein/konjugation.js';
+import PACK, { VERBS, NOUNS, nforms } from '../js/packs/latein/konjugation.js';
 import { checkField } from '../js/core/check.js';
 
 const T = suite('Latein: Konjugation');
@@ -71,9 +71,39 @@ function verify(t, where) {
     t.left.forEach((f, i) => { const p = conj(c.inf).indexOf(pl(f)); const r = t.right[t.pairs[i]]; T.ok(t.tier === 1 ? r === ['1. P. Sg.', '2. P. Sg.', '3. P. Sg.', '1. P. Pl.', '2. P. Pl.', '3. P. Pl.'][p] : PRON[p].test(r) && r.endsWith(deVerb(c.inf)[p]), `${where}: Paar ${f} – ${r} falsch`); });
   } else if (g === 'regel') {
     T.ok(t.opts.length === 4, `${where}: Regel ohne 4 Optionen`);
-  } else T.ok(false, `${where}: unbekannter Typ ${g}`);
+  } else if (AKKG.includes(g)) verifyAkk(t, where);
+  else T.ok(false, `${where}: unbekannter Typ ${g}`);
   T.ok(t.ansText && !/undefined|NaN|null/.test(JSON.stringify(Object.assign({}, t, { gen: 0 }))), `${where}: kaputter Text`);
 }
+
+// Akkusativ: unabhängige Deklination aus Nominativ und Genus
+const AKKG = ['akkbilden', 'kasus', 'akktab', 'objekt', 'subjobj', 'akkdeutsch', 'akkregel'];
+function decl(nom, g) {
+  const n = pl(nom);
+  if (g === 'n') { T.ok(n.endsWith('um'), 'Neutrum auf -um: ' + nom); const st = n.slice(0, -2); return [st + 'um', st + 'um', st + 'a', st + 'a']; }
+  if (n.endsWith('us')) { const st = n.slice(0, -2); return [n, st + 'um', st + 'i', st + 'os']; }
+  if (n.endsWith('a')) { const st = n.slice(0, -1); return [n, st + 'am', st + 'ae', st + 'as']; }
+  throw new Error('unbekannte Deklination ' + nom);
+}
+const KASN = ['Nominativ Singular', 'Akkusativ Singular', 'Nominativ Plural', 'Akkusativ Plural'];
+const NOMSET = new Map(); for (const nn of NOUNS) { const f = decl(nforms(nn)[0], nn.g); f.forEach((x, i) => { if (!NOMSET.has(x)) NOMSET.set(x, []); NOMSET.get(x).push([i, nn.g]); }); }
+const isNom = w => (NOMSET.get(pl(w).toLowerCase()) || []).some(([i]) => i === 0 || i === 2);
+const isAkk = w => (NOMSET.get(pl(w).toLowerCase()) || []).some(([i]) => i === 1 || i === 3);
+function verifyAkk(t, where) {
+  const g = t.g, c = t.chk;
+  const fs = (t.parts || []).filter(p => p && typeof p === 'object');
+  if (g === 'akkbilden') T.eq(pl(fs[0].acc[0]), decl(c.noun, c.g)[c.q], `${where}: Form falsch`);
+  else if (g === 'kasus') { const i = decl(c.noun, c.g).indexOf(pl(c.form)); T.eq(t.opts[t.ans], KASN[i], `${where}: Kasus falsch`); T.ok(c.g !== 'n', `${where}: Neutrum ist mehrdeutig`); }
+  else if (g === 'akktab') { const all = decl(c.noun, c.g); const cells = [t.table.rows[0][1], t.table.rows[0][2], t.table.rows[1][1], t.table.rows[1][2]]; [0, 2, 1, 3].forEach((i, k) => { const cell = cells[k]; T.eq(pl(cell.f != null ? t.parts[cell.f].acc[0] : strip(cell.txt)), all[i], `${where}: Zelle ${KASN[i]} falsch`); }); }
+  else if (g === 'objekt') { T.eq(pl(t.gaps[0]), decl(c.noun, c.g)[c.op], `${where}: Lücke falsch`); T.ok(c.op === 1 || c.op === 3, `${where}: kein Akkusativ`); T.ok(/den |die |das /.test(strip(t.text)), `${where}: Bedeutung fehlt`); }
+  else if (g === 'subjobj') { const pick = t.tokens[t.ans[0]]; T.ok(c.want === 'O' ? isAkk(pick) && !isNom(c.S) === false : isNom(pick), `${where}: falsches Wort markiert (${pick})`); T.ok(isNom(c.S) && !isAkk(c.S) && isAkk(c.O), `${where}: Subjekt/Objekt nicht eindeutig (${c.S}, ${c.O})`); }
+  else if (g === 'akkdeutsch') { T.ok(isNom(c.S) && !isAkk(c.S) && isAkk(c.O), `${where}: Satz nicht eindeutig`); const r = t.opts[t.ans]; T.ok(new Set(t.opts).size === t.opts.length && t.opts.length >= 3, `${where}: Optionen`); T.ok(/^(Der|Die|Das) .+ (den|die|das|der) .+\.$/.test(r), `${where}: Übersetzung seltsam (${r})`); }
+  else if (g === 'akkregel') T.ok(t.opts.length === 4, `${where}: Regel ohne 4 Optionen`);
+}
+for (const nn of NOUNS) T.eq(nforms(nn).map(pl).join(), decl(nforms(nn)[0], nn.g).join(), `Deklination ${nforms(nn)[0]} wie im Buch`);
+T.eq(decl('amīca', 'f').join(), 'amica,amicam,amicae,amicas', 'ā-Deklination wie im Begleitband');
+T.eq(decl('servus', 'm').join(), 'servus,servum,servi,servos', 'o-Deklination wie im Begleitband');
+T.eq(decl('dōnum', 'n').join(), 'donum,donum,dona,dona', 'Neutrum wie im Begleitband');
 
 const entries = new Map();
 for (const s of PACK.sections) for (const l of s.lv) for (const e of l.mix) entries.set(e[0] + ':' + e[1], e);

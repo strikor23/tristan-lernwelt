@@ -229,15 +229,126 @@ function gPaare(sys, t) {
     hint: 'Schau nur aufs Ende: -ō/-m, -s, -t, -mus, -tis, -nt.', steps: ps.map(p => `${fs[p]} → ${rightOf(p)}`), vis: table(v) };
 }
 
-const GEN = { bilden: gBilden, bestimmen: gBestimmen, deutsch: gDeutsch, latein: gLatein, tabelle: gTabelle, klasse: gKlasse, fehler: gFehler, satz: gSatz, regel: gRegel, paare: gPaare };
-const GN = { bilden: 'Formen bilden', bestimmen: 'Formen bestimmen', deutsch: 'Latein → Deutsch', latein: 'Deutsch → Latein', tabelle: 'Tabelle konjugieren', klasse: 'Konjugationsklasse', fehler: 'Fehlerjagd', satz: 'Lückensatz', regel: 'Grammatik-Regeln', paare: 'Formen zuordnen' };
-const SN = { a: 'ā-Konjugation', e: 'ē-Konjugation', i: 'ī-Konjugation', esse: 'esse', mix: 'gemischt' };
+
+/* ================= Akkusativ des Substantivs (Begleitband 1.4) ================= */
+// d: Deklination ('a' = ā-Dekl., 'o' = o-Dekl.), g: Genus. de: [Nom Sg, Akk Sg, Nom Pl, Akk Pl] mit Artikel
+const NN = (st, d, g, de) => ({ st, d, g, de: de.split(',') });
+export const NOUNS = [
+  NN('amīc', 'a', 'f', 'die Freundin,die Freundin,die Freundinnen,die Freundinnen'),
+  NN('serv', 'a', 'f', 'die Sklavin,die Sklavin,die Sklavinnen,die Sklavinnen'),
+  NN('mātrōn', 'a', 'f', 'die Frau,die Frau,die Frauen,die Frauen'),
+  NN('vill', 'a', 'f', 'das Landhaus,das Landhaus,die Landhäuser,die Landhäuser'),
+  NN('port', 'a', 'f', 'das Tor,das Tor,die Tore,die Tore'),
+  NN('famili', 'a', 'f', 'die Familie,die Familie,die Familien,die Familien'),
+  NN('serv', 'o', 'm', 'der Sklave,den Sklaven,die Sklaven,die Sklaven'),
+  NN('amīc', 'o', 'm', 'der Freund,den Freund,die Freunde,die Freunde'),
+  NN('equ', 'o', 'm', 'das Pferd,das Pferd,die Pferde,die Pferde'),
+  NN('asin', 'o', 'm', 'der Esel,den Esel,die Esel,die Esel'),
+  NN('dōn', 'o', 'n', 'das Geschenk,das Geschenk,die Geschenke,die Geschenke'),
+  NN('māl', 'o', 'n', 'der Apfel,den Apfel,die Äpfel,die Äpfel'),
+];
+const NEND = { a: ['a', 'am', 'ae', 'ās'], o: ['us', 'um', 'ī', 'ōs'], n: ['um', 'um', 'a', 'a'] };
+export const KAS = ['Nominativ Singular', 'Akkusativ Singular', 'Nominativ Plural', 'Akkusativ Plural'];
+const KK = ['Nom. Sg.', 'Akk. Sg.', 'Nom. Pl.', 'Akk. Pl.'];
+export const nforms = n => NEND[n.g === 'n' ? 'n' : n.d].map(e => n.st + e);
+const DEKL = n => n.d === 'a' ? 'ā-Deklination' : 'o-Deklination';
+const GEN_DE = { m: 'maskulin', f: 'feminin', n: 'neutrum' };
+const nInfo = n => `${nforms(n)[0]} (${n.g}) gehört zur <b>${DEKL(n)}</b>${n.g === 'n' ? ', Neutrum: Nominativ und Akkusativ sind gleich' : ''}.`;
+const nRule = n => n.d === 'a' ? 'ā-Deklination: Akk. Sg. <b>-am</b>, Akk. Pl. <b>-ās</b>' : n.g === 'n' ? 'o-Deklination Neutrum: Akk. Sg. <b>-um</b>, Akk. Pl. <b>-a</b> (wie der Nominativ)' : 'o-Deklination maskulin: Akk. Sg. <b>-um</b>, Akk. Pl. <b>-ōs</b>';
+function ntable(n, hi) {
+  const f = nforms(n);
+  return `<table class="tbl"><thead><tr><th></th><th>Singular</th><th>Plural</th></tr></thead><tbody>${[[0, 2], [1, 3]].map(([a, b], r) => `<tr><td>${r ? 'Akk.' : 'Nom.'}</td>${[a, b].map(i => `<td>${i === hi ? '<b>' + f[i] + '</b>' : f[i]}<br><small>${n.de[i]}</small></td>`).join('')}</tr>`).join('')}</tbody></table>`;
+}
+const PERSON = NOUNS.filter(n => /Freund|Sklav|Frau|Pferd|Esel/.test(n.de[0]));
+// Transitive Verben: Latein 3. Sg./Pl. und Deutsch 3. Sg./Pl.
+const TV = [['salūtat', 'salūtant', 'grüßt', 'grüßen'], ['exspectat', 'exspectant', 'erwartet', 'erwarten'], ['dēlectat', 'dēlectant', 'erfreut', 'erfreuen'], ['audit', 'audiunt', 'hört', 'hören'], ['timet', 'timent', 'fürchtet', 'fürchten']];
+const capDe = s => s[0].toUpperCase() + s.slice(1);
+// Ein Satz Subjekt – Objekt – Prädikat. Subjekt und Objekt sind verschiedene Wörter.
+function sentence(tObj) {
+  const v = pick(TV), sj = pick(PERSON);
+  // Sinnvolle Objekte: Personen und Tiere, die Familie; erwarten kann man auch Geschenke und Äpfel
+  const objs = NOUNS.filter(n => n.st !== sj.st && (PERSON.includes(n) || n.st === 'famili' || (v[0] === 'exspectat' && n.g === 'n')));
+  const ob = pick(objs);
+  const sp = pick([0, 2]), op = tObj != null ? tObj : pick([1, 3]);
+  const S = nforms(sj)[sp], O = nforms(ob)[op], V = v[sp === 0 ? 0 : 1];
+  const de = `${capDe(sj.de[sp])} ${v[sp === 0 ? 2 : 3]} ${ob.de[op]}.`;
+  return { sj, ob, sp, op, v, S, O, V, de };
+}
+function gAkkBilden(sys, t) {
+  const n = pick(t === 1 ? NOUNS.filter(x => x.g !== 'n') : NOUNS), f = nforms(n);
+  const q = t === 1 ? 1 : t === 2 ? pick([1, 3]) : pick([1, 2, 3]);
+  const from = t >= 3 && q !== 2 ? pick([0, 2].filter(x => x !== q)) : 0;
+  return { kind: 'fill', prompt: 'Bilde die Form.', text: `<b>${f[from]}</b> (${KK[from]}) → ${KAS[q]}`, parts: [field(f[q])], ansText: f[q], chk: { noun: f[0], g: n.g, q },
+    hint: n.d === 'a' ? 'ā-Deklination: -a, -am, -ae, -ās' : n.g === 'n' ? 'Neutrum: -um, -um, -a, -a' : 'o-Deklination: -us, -um, -ī, -ōs', steps: [nInfo(n), nRule(n), `${KAS[q]}: ${n.st} + ${NEND[n.g === 'n' ? 'n' : n.d][q]} = <b>${f[q]}</b> (${n.de[q]})`], vis: ntable(n, q) };
+}
+function gKasus(sys, t) {
+  const n = pick(NOUNS.filter(x => x.g !== 'n')), f = nforms(n), q = R(0, 3);
+  const opts = t === 1 ? KAS.slice() : shuf(KAS.slice());
+  return { kind: 'choice', prompt: 'Bestimme Kasus und Numerus.', text: `<b>${f[q]}</b> (von ${f[0]})`, opts, ans: opts.indexOf(KAS[q]), ansText: KAS[q], chk: { noun: f[0], g: n.g, form: f[q] },
+    hint: 'Schau auf die Endung: -a/-us Nom. Sg., -am/-um Akk. Sg., -ae/-ī Nom. Pl., -ās/-ōs Akk. Pl.', steps: [nInfo(n), `Endung -${NEND[n.d][q]}: <b>${KAS[q]}</b> (${n.de[q]})`], vis: ntable(n, q) };
+}
+function gAkkTab(sys, t) {
+  const n = pick(NOUNS), f = nforms(n);
+  const blank = new Set(t === 1 ? [1, 3] : [1, 2, 3]);
+  const parts = [], rows = [];
+  [[0, 2], [1, 3]].forEach(([a, b], r) => { const row = [{ txt: r ? 'Akk.' : 'Nom.' }]; for (const i of [a, b]) { if (blank.has(i)) { row.push({ f: parts.length }); parts.push(field(f[i])); } else row.push({ txt: `<b>${f[i]}</b>` }); } rows.push(row); });
+  return { kind: 'fill', prompt: 'Fülle die Tabelle aus.', text: `<b>${f[0]}</b> (${n.g}) = ${n.de[0]}${t >= 3 ? '' : ' · ' + DEKL(n)}`, table: { head: ['', 'Singular', 'Plural'], rows }, parts,
+    ansText: [1, 2, 3].filter(i => blank.has(i)).map(i => f[i]).join(', '), chk: { noun: f[0], g: n.g, blank: [...blank] },
+    hint: n.d === 'a' ? 'ā-Deklination: -a, -am, -ae, -ās' : n.g === 'n' ? 'Neutrum: Nominativ und Akkusativ sind gleich: -um, -a' : 'o-Deklination: -us, -um, -ī, -ōs', steps: [nInfo(n), nRule(n), `${KK.map((k, i) => `${k} ${f[i]}`).join(' · ')}`], vis: ntable(n) };
+}
+function gObjekt(sys, t) {
+  const x = sentence();
+  const bank = [...new Set(nforms(x.ob))];
+  const seg = (t >= 2 && pick([0, 1]) ? [null, ` ${x.S} ${x.V}.`] : [`${cap(x.S)} `, null, ` ${x.V}.`]).map(z => z === null ? { gap: 0 } : z);
+  return { kind: 'cloze', prompt: `Setz die passende Form von <b>${nforms(x.ob)[0]}</b> ein. Erst Wort antippen, dann die Lücke.`, text: `Bedeutung: ${x.de}`, seg, gaps: [x.O], bank: shuf(bank), ansText: x.O, chk: { noun: nforms(x.ob)[0], g: x.ob.g, op: x.op },
+    hint: 'Wen oder was? Das ist das Akkusativ-Objekt. Singular oder Plural verrät die deutsche Bedeutung.', steps: [`Wen ${x.v[x.sp === 0 ? 2 : 3]} ${x.sj.de[x.sp]}? → ${x.ob.de[x.op]} = Akkusativ-Objekt, ${x.op === 1 ? 'Singular' : 'Plural'}.`, `${nRule(x.ob)} → <b>${x.O}</b>`], vis: ntable(x.ob, x.op) };
+}
+function gSubjObj(sys, t) {
+  const x = sentence();
+  const order = t === 1 ? ['S', 'O', 'V'] : shuf(['S', 'O', 'V']);
+  const W = { S: x.S, O: x.O, V: x.V };
+  const tokens = order.map((k, i) => i === 0 ? cap(W[k]) : W[k]);
+  const want = t >= 3 && pick([0, 1]) ? 'S' : 'O';
+  return { kind: 'mark', prompt: want === 'O' ? 'Tippe das Akkusativ-Objekt an.' : 'Tippe das Subjekt an.', text: `Bedeutung: ${x.de}`, tokens, ans: [order.indexOf(want)], ansText: W[want], chk: { want, S: x.S, O: x.O, V: x.V },
+    hint: want === 'O' ? 'Wen oder was? Achte auf -am, -ās, -um, -ōs (beim Neutrum auch -um, -a).' : 'Wer oder was? Das Subjekt steht im Nominativ und passt zum Prädikat (Singular/Plural).',
+    steps: [`Subjekt (Nominativ, wer?): <b>${x.S}</b> = ${x.sj.de[x.sp]}`, `Akkusativ-Objekt (wen?): <b>${x.O}</b> = ${x.ob.de[x.op]}`, `Prädikat: ${x.V}. Im Lateinischen ist die Wortstellung frei, die Endung entscheidet.`] };
+}
+function gAkkDeutsch(sys, t) {
+  const x = sentence();
+  const order = t === 1 ? ['S', 'O', 'V'] : shuf(['S', 'O', 'V']);
+  const W = { S: x.S, O: x.O, V: x.V };
+  const lat = order.map((k, i) => i === 0 ? cap(W[k]) : W[k]).join(' ') + '.';
+  const right = x.de;
+  // Vertauscht (Objekt als Subjekt), falscher Numerus beim Objekt, falscher Numerus beim Subjekt
+  const swap = x.ob.de[0] !== x.sj.de[0] ? `${capDe(x.ob.de[x.op === 1 ? 0 : 2])} ${x.v[x.op === 1 ? 2 : 3]} ${x.sj.de[x.sp === 0 ? 1 : 3]}.` : null;
+  const numO = `${capDe(x.sj.de[x.sp])} ${x.v[x.sp === 0 ? 2 : 3]} ${x.ob.de[x.op === 1 ? 3 : 1]}.`;
+  const numS = `${capDe(x.sj.de[x.sp === 0 ? 2 : 0])} ${x.v[x.sp === 0 ? 3 : 2]} ${x.ob.de[x.op]}.`;
+  const opts = shuf([...new Set([right, swap, numO, numS].filter(Boolean))]);
+  return { kind: 'choice', prompt: 'Welche Übersetzung stimmt?', text: `<b>${lat}</b>`, opts, ans: opts.indexOf(right), ansText: right, chk: { S: x.S, O: x.O, sp: x.sp, op: x.op },
+    hint: 'Erst das Prädikat, dann: Wer tut es (Nominativ)? Wen trifft es (Akkusativ)? Die Wortstellung hilft im Lateinischen nicht.', steps: [`Prädikat ${x.V}: ${x.sp === 0 ? '3. P. Sg.' : '3. P. Pl.'}`, `Subjekt im Nominativ: ${x.S} = ${x.sj.de[x.sp]}`, `Akkusativ-Objekt: ${x.O} = ${x.ob.de[x.op]}`, `Also: <b>${right}</b>`] };
+}
+const RULES_AKK = [['Welche Endung hat der Akkusativ Singular der ā-Deklination?', '-am', ['-ās', '-ae', '-um']], ['Welche Endung hat der Akkusativ Plural der ā-Deklination?', '-ās', ['-am', '-ae', '-ōs']],
+  ['Welche Endung hat der Akkusativ Plural der o-Deklination (maskulin)?', '-ōs', ['-ās', '-ī', '-a']], ['Welche Endung hat der Akkusativ Singular der o-Deklination?', '-um', ['-am', '-us', '-ōs']],
+  ['Was gilt beim Neutrum (dōnum)?', 'Nominativ und Akkusativ sind gleich.', ['Der Akkusativ endet immer auf -ōs.', 'Es gibt keinen Plural.', 'Der Nominativ endet auf -us.']],
+  ['Was zeigt das -a bei dōna (die Geschenke) an?', 'Nominativ oder Akkusativ Plural (Neutrum)', ['Nominativ Singular', 'Akkusativ Singular', 'Es ist eine Verbform.']],
+  ['Nach welchem Satzglied fragst du mit „Wen oder was?“', 'nach dem Akkusativ-Objekt', ['nach dem Subjekt', 'nach dem Prädikat', 'nach dem Adverb']],
+  ['In welchem Kasus steht das Subjekt?', 'im Nominativ', ['im Akkusativ', 'im Genitiv', 'je nach Wortstellung']]];
+function gAkkRegel() {
+  const [q, right, wrong] = pick(RULES_AKK); const opts = shuf([right, ...wrong]);
+  return { kind: 'choice', prompt: 'Grammatik-Check', text: q, opts, ans: opts.indexOf(right), ansText: right, chk: { rule: q }, hint: 'ā-Deklination: -a, -am, -ae, -ās · o-Deklination: -us, -um, -ī, -ōs · Neutrum: -um, -um, -a, -a', steps: [`Richtig: <b>${right}</b>`, 'Subjekt = Nominativ (wer?), Akkusativ-Objekt = Akkusativ (wen?).'] };
+}
+const AKK = { akkbilden: gAkkBilden, kasus: gKasus, akktab: gAkkTab, objekt: gObjekt, subjobj: gSubjObj, akkdeutsch: gAkkDeutsch, akkregel: gAkkRegel };
+
+const GEN = { ...AKK, bilden: gBilden, bestimmen: gBestimmen, deutsch: gDeutsch, latein: gLatein, tabelle: gTabelle, klasse: gKlasse, fehler: gFehler, satz: gSatz, regel: gRegel, paare: gPaare };
+const GN = { akkbilden: 'Akkusativ bilden', kasus: 'Kasus bestimmen', akktab: 'Akkusativ-Tabelle', objekt: 'Akkusativ-Objekt einsetzen', subjobj: 'Subjekt und Objekt finden', akkdeutsch: 'Sätze übersetzen', akkregel: 'Akkusativ-Regeln', bilden: 'Formen bilden', bestimmen: 'Formen bestimmen', deutsch: 'Latein → Deutsch', latein: 'Deutsch → Latein', tabelle: 'Tabelle konjugieren', klasse: 'Konjugationsklasse', fehler: 'Fehlerjagd', satz: 'Lückensatz', regel: 'Grammatik-Regeln', paare: 'Formen zuordnen' };
+const SN = { akk: 'Akkusativ', a: 'ā-Konjugation', e: 'ē-Konjugation', i: 'ī-Konjugation', esse: 'esse', mix: 'gemischt' };
 
 export function make(g, sys, tier, key, seed) {
   if (seed == null) seed = newSeed();
   setSeed(seed);
   if (!GEN[g]) throw new Error('Unbekannter Generator ' + g);
-  const s = sys === 'mix' ? pick(['a', 'e', 'i', 'esse', 'a', 'e', 'i']) : sys;
+  const s = AKK[g] ? 'akk' : sys === 'mix' ? pick(['a', 'e', 'i', 'esse', 'a', 'e', 'i']) : sys;
+  if (!AKK[g] && s === 'akk') throw new Error('Verb-Aufgabe ohne Konjugationsklasse');
   if (!SN[s]) throw new Error('Unbekannte Klasse ' + sys);
   const task = GEN[g](s, Math.max(1, Math.min(4, tier || 1)), key);
   Object.assign(task, { sys: s, g, skill: g + ':' + s, tier, seed, gen: [g, sys, tier, key || null], uid: 'u' + seed.toString(36) + g });
@@ -251,13 +362,13 @@ export const PACK = {
   subject: 'latein',
   title: 'Die Formen-Ruinen',
   short: 'Konjugation',
-  sub: 'Präsens: ā-, ē-, ī-Konjugation und esse',
+  sub: 'Präsens: ā-, ē-, ī-Konjugation, esse und Akkusativ',
   villain: 'Morphos',
   prolog: 'Tief in den Ruinen schläft ein Tor aus Stein, bedeckt mit Verbformen. Wer sie richtig liest, öffnet es. <b>Morphos, der Formenfresser</b>, hat die Endungen von den Wänden gekratzt und vertauscht. {mentor}: „{hero}, du kennst die Reihe. Setz die Endungen zurück, Tor für Tor.“',
   make, answerText,
   skillName: k => { const [g, s] = k.split(':'); return `${GN[g] || g} (${SN[s] || s})`; },
-  care: () => [pick(['fehler', 'fehler', 'bestimmen']), pick(['a', 'e', 'i', 'esse']), 2],
-  ctrl: ['Jede Form nochmal lesen: Stimmt der Kennvokal (ā, ē, ī)?', 'Person-Zeichen richtig: -ō, -s, -t, -mus, -tis, -nt?', 'Bei esse: sum, es, est, sumus, estis, sunt. Bei der ī-Konjugation: -iunt.'],
+  care: () => pick([[pick(['fehler', 'fehler', 'bestimmen']), pick(['a', 'e', 'i', 'esse']), 2], ['subjobj', 'akk', 2], ['akkdeutsch', 'akk', 2]]),
+  ctrl: ['Jede Form nochmal lesen: Stimmt der Kennvokal (ā, ē, ī)? Beim Substantiv: Nominativ oder Akkusativ?', 'Person-Zeichen richtig: -ō, -s, -t, -mus, -tis, -nt?', 'Bei esse: sum, es, est, sumus, estis, sunt. Bei der ī-Konjugation: -iunt.'],
   sections: [
     { id: 'a', topic: 'ā-Konjugation', name: 'Tor der Rufer', sub: 'clāmāre, exspectāre, properāre …', col: '#c2410c', attack: 'Schrei-Welle', gear: 'Rufer-Horn',
       story: 'Das erste Tor. Auf jedem Stein steht ein Verb mit ā. Morphos hat die Endungen vertauscht, und das Tor bleibt zu.',
@@ -283,16 +394,22 @@ export const PACK = {
         L('Sum, es, est', 'Sechs Formen, die man auswendig kann. Morphos wettet, dass du eine vergisst.', [['bilden', 'esse', 1, 2], ['tabelle', 'esse', 2, 1], ['bestimmen', 'esse', 1, 1], ['deutsch', 'esse', 1, 1], ['latein', 'esse', 2, 1], ['satz', 'esse', 1, 1], ['regel', 'esse', 1, 1], ['fehler', 'esse', 1, 1]]),
         L('Knobel: Die falsche Inschrift', 'An der Wand: „esmus“, „sumtis“. Das war Morphos. Räum auf.', [['fehler', 'esse', 3, 1], ['bilden', 'esse', 3, 2], ['tabelle', 'esse', 3, 1], ['satz', 'esse', 3, 1], ['bestimmen', 'esse', 3, 1], ['regel', 'esse', 2, 1]]),
       ] },
+    { id: 'akk', topic: 'Akkusativ', name: 'Saal der Zeichen', sub: 'Akkusativ: -am, -ās, -um, -ōs', col: '#a16207', attack: 'Objekt-Schlag', gear: 'Siegel der Fälle',
+      story: 'Ein Saal voller Statuen. Wer grüßt wen? Die Wortstellung lügt, nur die Endungen sagen die Wahrheit.',
+      lv: [
+        L('Wer grüßt wen?', '{mentor} zeigt auf zwei Statuen. „Die eine heißt amīca, die andere amīcam. Welche tut etwas, welche wird gegrüßt?“', [['akkbilden', 'akk', 1, 2], ['akktab', 'akk', 1, 1], ['kasus', 'akk', 1, 1], ['subjobj', 'akk', 1, 1], ['objekt', 'akk', 1, 1], ['akkdeutsch', 'akk', 1, 1], ['akkregel', 'akk', 1, 1]]),
+        L('Knobel: Die Statuen tauschen Plätze', 'Die Statuen stehen plötzlich in anderer Reihenfolge. Lass dich nicht täuschen.', [['akkdeutsch', 'akk', 3, 2], ['subjobj', 'akk', 3, 1], ['akkbilden', 'akk', 3, 1], ['akktab', 'akk', 3, 1], ['objekt', 'akk', 3, 1], ['kasus', 'akk', 3, 1]]),
+      ] },
     { id: 'mix', topic: 'gemischt', name: 'Das Steintor', sub: 'alles gemischt', col: '#b91c1c', attack: 'Formen-Sturm', gear: 'Tor-Schlüssel',
       story: 'Vor dem großen Tor: alle Klassen durcheinander, so wie im Test.',
       lv: [
-        L('Gemischte Runen', 'ā, ē, ī oder esse? Erst erkennen, dann bilden.', [['klasse', 'mix', 1, 1], ['klasse', 'mix', 2, 1], ['bilden', 'mix', 2, 2], ['deutsch', 'mix', 2, 1], ['latein', 'mix', 2, 1], ['bestimmen', 'mix', 2, 1], ['paare', 'mix', 2, 1], ['satz', 'mix', 2, 1]]),
+        L('Gemischte Runen', 'ā, ē, ī oder esse? Erst erkennen, dann bilden.', [['klasse', 'mix', 1, 1], ['klasse', 'mix', 2, 1], ['bilden', 'mix', 2, 2], ['akkdeutsch', 'akk', 2, 1], ['akkbilden', 'akk', 2, 1], ['deutsch', 'mix', 2, 1], ['latein', 'mix', 2, 1], ['bestimmen', 'mix', 2, 1], ['paare', 'mix', 2, 1], ['satz', 'mix', 2, 1]]),
         L('Knobel: Morphos’ Rätsel', 'Morphos flüstert Fragen aus dem Schatten. Nur wer die Regeln kennt, antwortet richtig.', [['klasse', 'mix', 3, 1], ['regel', 'mix', 2, 1], ['latein', 'mix', 3, 2], ['fehler', 'mix', 3, 1], ['satz', 'mix', 3, 1], ['tabelle', 'mix', 3, 1]]),
       ] },
   ],
-  boss: { name: 'Morphos', minutes: 15,
+  boss: { name: 'Morphos', minutes: 18,
     intro: 'Das Tor bebt. Aus dem Staub erhebt sich Morphos, ein Schatten aus tausend vertauschten Endungen. „Du glaubst, du kennst die Formen, {hero}? Beweis es!“',
-    tasks: [['tabelle', 'a', 3], ['tabelle', 'esse', 3], ['tabelle', 'e', 3], ['tabelle', 'i', 3], ['bilden', 'mix', 2], ['latein', 'mix', 3], ['latein', 'esse', 2], ['deutsch', 'mix', 2], ['bestimmen', 'mix', 2], ['klasse', 'mix', 1], ['fehler', 'mix', 2], ['satz', 'mix', 2], ['bilden', 'mix', 3], ['regel', 'esse', 1]] },
+    tasks: [['tabelle', 'a', 3], ['tabelle', 'esse', 3], ['tabelle', 'e', 3], ['tabelle', 'i', 3], ['bilden', 'mix', 2], ['latein', 'mix', 3], ['latein', 'esse', 2], ['deutsch', 'mix', 2], ['bestimmen', 'mix', 2], ['klasse', 'mix', 1], ['fehler', 'mix', 2], ['satz', 'mix', 2], ['bilden', 'mix', 3], ['regel', 'esse', 1], ['akktab', 'akk', 3], ['akkdeutsch', 'akk', 2], ['subjobj', 'akk', 2], ['objekt', 'akk', 2]] },
   sheet: () => {
     const rule = (t, b) => `<section class="pn"><h3>${t}</h3>${b}</section>`;
     const tb = vs => `<div class="scroll"><table class="tbl"><thead><tr><th></th>${vs.map(v => `<th>${v.inf}</th>`).join('')}</tr></thead><tbody>${PK.map((k, i) => `<tr><td>${k}</td>${vs.map(v => `<td>${forms(v)[i]}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
@@ -301,6 +418,7 @@ export const PACK = {
       rule('Person-Zeichen', '<p>-ō (bei esse -m) ich · -s du · -t er/sie/es · -mus wir · -tis ihr · -nt sie</p><p>Form = Präsensstamm + Person-Zeichen: clāmā + mus = clāmāmus</p>'),
       rule('ā-, ē-, ī-Konjugation im Präsens', tb([VERBS[0], VERBS[10], VERBS[19]]) + '<p>clāmō aus clāmā-ō (Vokale verschmelzen). taceō, audiō: e bzw. i bleibt. audiunt: u ist Sprechvokal.</p>'),
       rule('esse: der Sonderfall', tb([ESSE_V]) + '<p>Der Stamm wechselt: <b>es-</b> (es, est, estis) und <b>s-</b> (sum, sumus, sunt). Das u ist ein Sprechvokal, das Person-Zeichen der 1. P. Sg. ist hier <b>-m</b>.</p><p>sum ich bin · es du bist · est er/sie/es ist · sumus wir sind · estis ihr seid · sunt sie sind</p>'),
+      rule('Akkusativ des Substantivs', `<div class="scroll"><table class="tbl"><thead><tr><th></th><th>ā-Dekl. (f)</th><th>o-Dekl. (m)</th><th>o-Dekl. (n)</th></tr></thead><tbody>${KK.map((k, i) => `<tr><td>${k}</td>${[NOUNS[0], NOUNS[6], NOUNS[10]].map(n => `<td>${nforms(n)[i]}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p><b>Subjekt</b> = Nominativ (wer?), <b>Akkusativ-Objekt</b> = Akkusativ (wen oder was?). Die Wortstellung ist frei: Servum amīca salūtat = Die Freundin grüßt den Sklaven.</p><p>Neutrum: Nominativ und Akkusativ sind gleich (dōnum, dōna).</p>`),
       rule('Kontroll-Blick im Test', '<ol class="steps"><li>Infinitiv ansehen: āre, ēre oder īre?</li><li>Stamm + Endung, jede Zeile einzeln.</li><li>Stolperfallen: taceō (nicht tacō), audiunt (nicht audint), estis (nicht sumtis).</li></ol>'),
     ].join('');
   },
